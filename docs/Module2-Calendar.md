@@ -474,7 +474,7 @@ app/
 
 ---
 
-## 17. 구현 현황 (2026-12 기준 · MyBabyPortal)
+## 17. 구현 현황 (2026-12 기준 · MyFamilyPortal)
 
 > 실제 구현된 내용을 요약한다. (상세 사양과 다를 수 있는 부분은 여기서 갱신)
 
@@ -498,14 +498,14 @@ app/
 
 ---
 
-## 17.3 구현 현황 갱신 (2026-12-11 · MyBabyPortal)
+## 17.3 구현 현황 갱신 (2026-12-11 · MyFamilyPortal)
 
 - **🔄 구글 동기화 버튼**: `POST /calendar/sync?calendar=main&full=true` 가 캘린더에 더해 **일기**까지 처리
   (`remirror_pending` + `pull_edits` + `pull_deletions`). 응답에 `diary: {kid_mirrored, kid_edited, parent_mirrored, parent_edited}` 포함.
 - **주기 자동 동기화**: `sync_minutes`(설정 ⚙️에서 5~120분·5분 단위) 마다 구글→로컬 + 일기 반영.
 - 캘린더 설정(동기화 주기)은 **설정 탭**에서 변경 → [Module11-설정.md](Module11-설정.md)
 
-## 17.4 구현 현황 갱신 (2026-12-17 · MyBabyPortal)
+## 17.4 구현 현황 갱신 (2026-12-17 · MyFamilyPortal)
 
 - **대화상자 통일**: 일정 추가/수정 대화상자에 우상단 **✕**, 버튼 순서 **삭제→저장→닫기**(아이/부모 일기와 통일).
 - **첨부 업로드 진행률 %**: `core.js` `upload(path, files, onProgress?)` — onProgress가 있으면 **XHR** 경로(`xhr.upload.onprogress`, fetch에는 진행 이벤트 없음). 응답 전까지 **99% 상한**, 다중 파일 합산 %. 추가(evProg)·수정(detProg) 대화상자에 "업로드 중… N%" 표시.

@@ -1,4 +1,4 @@
-# MyBabyPortal — 영어 자료(따라 읽기) OCR : **CPU 버전** (PaddleOCR)
+# MyFamilyPortal — 영어 자료(따라 읽기) OCR : **CPU 버전** (PaddleOCR)
 #
 # 설치:
 #   pip install -r requirements-ocr-cpu.txt

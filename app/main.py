@@ -1,4 +1,4 @@
-"""MyBabyPortal 포털 서버 진입점.
+"""MyFamilyPortal 포털 서버 진입점.
 
 실행:  python -m app.main   (또는  uvicorn app.main:app --host 127.0.0.1 --port 8788)
 
@@ -20,7 +20,7 @@ import mimetypes
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/javascript", ".mjs")
 
-app = FastAPI(title="MyBabyPortal", version=__version__)
+app = FastAPI(title="MyFamilyPortal", version=__version__)
 
 # DB 초기화(멱등)
 db.migrate()
@@ -201,7 +201,7 @@ def download_cert():
     data = cert.read_bytes()
     return Response(content=data, media_type="application/x-x509-ca-cert",
                     headers={"Content-Length": str(len(data)),
-                             "Content-Disposition": 'attachment; filename="mybabyportal.crt"'})
+                             "Content-Disposition": 'attachment; filename="myfamilyportal.crt"'})
 
 
 @app.get("/")

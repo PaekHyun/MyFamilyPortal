@@ -1,4 +1,4 @@
-# MyBabyPortal
+# MyFamilyPortal
 
 가족 포털 웹앱 — 미니PC에서 FastAPI + SQLite로 실행하고, **집 안 LAN(WiFi)**으로 PC·거실 모니터·폰·태블릿에서 접속합니다. (외부 노출 없음, LAN 전용)
 
@@ -38,9 +38,9 @@
 
 ## 4. 빠른 시작
 ```bash
-conda create -n mybabyportal python=3.12 -y
-conda activate mybabyportal
-cd MyBabyPortal
+conda create -n myfamilyportal python=3.12 -y
+conda activate myfamilyportal
+cd MyFamilyPortal
 pip install -r requirements.txt
 python serve.py                 # http://127.0.0.1:8788
 # 또는 HTTPS(자체 서명, 폰·마이크용):
@@ -55,7 +55,7 @@ python serve.py https           # https://<LAN-IP>:8788
 
 ## 5. 폴더 구조
 ```
-MyBabyPortal/
+MyFamilyPortal/
 ├─ app/            # 서버(FastAPI) + 정적 SPA(app/static) + perspective_crop.py(내장 크롭)
 ├─ data/           # (git 제외) portal.db · files/ · exports/ · secrets/ · certs/(TLS)
 ├─ docs/           # 설계·가이드 문서
@@ -80,7 +80,7 @@ python serve.py https     # 0.0.0.0 바인딩 + 자체 서명 인증서 자동 �
 2. 다른 기기에서 `http://<미니PC-LAN-IP>:8788` 접속
 3. 방화벽이 막으면 **관리자 PowerShell**에서 인바운드 허용:
    ```powershell
-   New-NetFirewallRule -DisplayName "MyBabyPortal 8788" -Direction Inbound `
+   New-NetFirewallRule -DisplayName "MyFamilyPortal 8788" -Direction Inbound `
      -Protocol TCP -LocalPort 8788 -Action Allow -Profile Private -RemoteAddress LocalSubnet
    ```
 - ⚠️ 평문 HTTP(`http://`)는 모바일 Chrome이 **https로 강제**하고 **마이크를 차단**합니다 → **`python serve.py https`** 를 사용하세요.

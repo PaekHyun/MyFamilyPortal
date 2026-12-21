@@ -1,4 +1,4 @@
-"""MyBabyPortal — 가족 포털 (FastAPI).
+"""MyFamilyPortal — 가족 포털 (FastAPI).
 
 모듈(roadmap §2):
   1 통합 홈 화면 · 2 Calendar · 3 아이 일기장 · 4 엄마아빠 일기장 · 5 성장(매일 공부 누적)

@@ -1,4 +1,4 @@
-"""MyBabyPortal 실행 스크립트 — python serve.py
+"""MyFamilyPortal 실행 스크립트 — python serve.py
 
 기본은 HTTP, PORTAL_SSL=1 이면 자체 서명 HTTPS(모바일 마이크·HTTPS-First 대응).
 
@@ -46,14 +46,14 @@ if config.SSL_ENABLED:
 
     cert, key = tls.ensure_cert()
     ssl_kwargs = {"ssl_certfile": cert, "ssl_keyfile": key}
-    print(f"[MyBabyPortal] HTTPS(자체 서명)")
+    print(f"[MyFamilyPortal] HTTPS(자체 서명)")
     print(f"  - 같은 PC : https://127.0.0.1:{config.PORT}")
     for ip in tls.local_ips():
         print(f"  - 폰/태블릿 : https://{ip}:{config.PORT}")
     print(f"  - 인증서   : {cert}")
     print("  - 브라우저 경고가 뜨면 '고급 → 계속'을 누르면 됩니다.")
 else:
-    print("[MyBabyPortal] HTTP")
+    print("[MyFamilyPortal] HTTP")
     print(f"  - http://{config.HOST}:{config.PORT}")
 print(f"  - OAuth redirect URI: {config.OAUTH_REDIRECT}")
 

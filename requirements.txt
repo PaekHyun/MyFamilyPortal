@@ -1,13 +1,13 @@
-# MyBabyPortal — 실행 의존성 (Miniforge / pip)
+# MyFamilyPortal — 실행 의존성 (Miniforge / pip)
 #
 # 설치(둘 중 하나):
-#   conda create -n mybabyportal python=3.12 -y
-#   conda activate mybabyportal
+#   conda create -n myfamilyportal python=3.12 -y
+#   conda activate myfamilyportal
 #   pip install -r requirements.txt
 #   (또는 conda로도 가능: conda install fastapi uvicorn httpx pillow reportlab python-multipart)
 #
 # 실행:
-#   cd MyBabyPortal
+#   cd MyFamilyPortal
 #   python serve.py            (http://127.0.0.1:8788)
 #   python serve.py https      (https://<LAN-IP>:8788, 자체 서명 — 모바일/마이크용)
 #   (또는  uvicorn app.main:app / run.bat 더블클릭)

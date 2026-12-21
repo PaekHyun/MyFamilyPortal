@@ -60,8 +60,8 @@ def ensure_cert() -> tuple[str, str]:
             pass
 
     subject = issuer = x509.Name([
-        x509.NameAttribute(NameOID.COMMON_NAME, "MyBabyPortal"),
-        x509.NameAttribute(NameOID.ORGANIZATION_NAME, "MyBabyPortal (self-signed)"),
+        x509.NameAttribute(NameOID.COMMON_NAME, "MyFamilyPortal"),
+        x509.NameAttribute(NameOID.ORGANIZATION_NAME, "MyFamilyPortal (self-signed)"),
     ])
     now = _dt.datetime.now(_dt.timezone.utc)
     cert = (

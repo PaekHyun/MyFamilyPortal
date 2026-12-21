@@ -1,4 +1,4 @@
-// MyBabyPortal core — 공통 DOM/fetch 유틸과 설정 캐시.
+// MyFamilyPortal core — 공통 DOM/fetch 유틸과 설정 캐시.
 // (구 app.js 분할 — 원본 백업: app.js.bak)
 export const API = "/api/v1";
 export const $ = (s, el = document) => el.querySelector(s);

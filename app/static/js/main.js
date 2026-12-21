@@ -1,4 +1,4 @@
-// MyBabyPortal SPA 진입점 — 해시 라우팅 + 탭 렌더링.
+// MyFamilyPortal SPA 진입점 — 해시 라우팅 + 탭 렌더링.
 // (구 app.js 분할 — 원본 백업: app.js.bak. 모듈 파일은 ./js/ 참고)
 import { $, el, esc, view } from "./core.js";
 import { viewHome } from "./home.js";
@@ -40,7 +40,7 @@ async function route() {
   if (key !== "board" && window._sse) { window._sse.close(); window._sse = null; }
 }
 window.addEventListener("hashchange", route);
-// 헤더 로고(🏠 MyBabyPortal) 클릭 → 홈. 이미 홈이면 재렌더(새로고침 효과).
+// 헤더 로고(🏠 MyFamilyPortal) 클릭 → 홈. 이미 홈이면 재렌더(새로고침 효과).
 const brand = $("#brand");
 if (brand) brand.onclick = () => {
   if ((location.hash.slice(1) || "home") === "home") route();

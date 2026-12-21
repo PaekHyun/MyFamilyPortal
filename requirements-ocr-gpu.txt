@@ -1,4 +1,4 @@
-# MyBabyPortal — 영어 자료(따라 읽기) OCR : **GPU 버전** (PaddleOCR, NVIDIA/CUDA)
+# MyFamilyPortal — 영어 자료(따라 읽기) OCR : **GPU 버전** (PaddleOCR, NVIDIA/CUDA)
 #
 # 설치:
 #   pip install -r requirements-ocr-gpu.txt

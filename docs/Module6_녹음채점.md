@@ -212,7 +212,7 @@
 ## 9. 프로덕션 설정 가이드 (실제 Azure 채점 사용 시)
 
 ```bash
-conda activate mybabyportal
+conda activate myfamilyportal
 pip install azure-cognitiveservices-speech     # 선택 — 미설치면 폴백 체인으로 동작
 ```
 

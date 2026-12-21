@@ -1,4 +1,4 @@
-# MyBabyPortal 설치 · 실행 가이드
+# MyFamilyPortal 설치 · 실행 가이드
 
 > 가족 포털(웹) — 미니PC에서 실행하고 **집 안 LAN(WiFi)**으로 PC·거실 모니터·폰·태블릿에서 접속합니다.
 > **외부(집 밖) 노출 없음**(LAN 전용). 데이터는 `data/`(로컬 DB + 첨부)에 저장되고 git에는 올라가지 않습니다.
@@ -15,10 +15,10 @@
 
 ## 2. 설치 (Miniforge 가상환경)
 ```bash
-conda create -n mybabyportal python=3.12 -y
-conda activate mybabyportal
+conda create -n myfamilyportal python=3.12 -y
+conda activate myfamilyportal
 
-cd MyBabyPortal
+cd MyFamilyPortal
 pip install -r requirements.txt
 ```
 - `requirements.txt` = 필수 패키지(fastapi, uvicorn, python-multipart, pillow, reportlab, httpx) + 아이일기 자동크롭용(opencv-python, numpy)
@@ -29,7 +29,7 @@ pip install -r requirements.txt
 ---
 
 ## 3. 실행
-저장소 루트(`MyBabyPortal`) 폴더에서 (가상환경 활성화 상태):
+저장소 루트(`MyFamilyPortal`) 폴더에서 (가상환경 활성화 상태):
 
 **① 가장 쉬움 — `run.bat` 더블클릭**
 ```bat
@@ -38,13 +38,13 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8788
 
 **② 터미널에서 직접**
 ```bash
-cd MyBabyPortal
+cd MyFamilyPortal
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8788
 ```
 
 **②-b HTTPS(자체 서명) — 모바일에서 접속·녹음할 때 (권장)**
 ```bash
-cd MyBabyPortal
+cd MyFamilyPortal
 python serve.py https          # https://<LAN-IP>:8788 (0.0.0.0 바인딩, 자체 서명 인증서 자동 생성)
 # 또는
 set PORTAL_SSL=1 && python serve.py
@@ -57,7 +57,7 @@ set PORTAL_SSL=1 && python serve.py
 
 **③ 모듈로 실행**
 ```bash
-cd MyBabyPortal
+cd MyFamilyPortal
 python -m app.main
 ```
 
@@ -112,11 +112,11 @@ python -m app.main
 
 **iPhone / iPad (Safari·Chrome)**
 1. `server.crt` 열기(AirDrop·메일) → **프로파일 다운로드됨** → `설정 → 일반 → VPN 및 기기 관리` 에서 **설치**
-2. `설정 → 일반 → 정보 → 인증서 신뢰 설정` → **MyBabyPortal** 을 **켜기**
+2. `설정 → 일반 → 정보 → 인증서 신뢰 설정` → **MyFamilyPortal** 을 **켜기**
 3. Safari 재실행 → 경고 없음
 
 **내려받기**
-서버가 켜져 있으면 폰·PC 브라우저에서 **`https://<LAN-IP>:8788/api/v1/tls/cert`** 를 열면 인증서 파일(`mybabyportal.crt`)이 바로 내려받아집니다. 또는 서버 PC의 `data/certs/server.crt` 파일을 직접 복사하세요.
+서버가 켜져 있으면 폰·PC 브라우저에서 **`https://<LAN-IP>:8788/api/v1/tls/cert`** 를 열면 인증서 파일(`myfamilyportal.crt`)이 바로 내려받아집니다. 또는 서버 PC의 `data/certs/server.crt` 파일을 직접 복사하세요.
 
 > IP가 바뀌면(공유기 재할당 등) 인증서의 SAN과 어긋나 경고가 다시날 수 있습니다. `data/certs/` 를 지우고 `python serve.py https` 를 다시 실행하면 새 IP로 재생성됩니다.
 
@@ -124,12 +124,12 @@ python -m app.main
 
 **관리자 PowerShell**에서 사설망으로만 허용(권장):
 ```powershell
-New-NetFirewallRule -DisplayName "MyBabyPortal 8788" -Direction Inbound `
+New-NetFirewallRule -DisplayName "MyFamilyPortal 8788" -Direction Inbound `
   -Protocol TCP -LocalPort 8788 -Action Allow -Profile Private -RemoteAddress LocalSubnet
 ```
 - 확인: `Get-NetTCPConnection -LocalPort 8788 -State Listen` → `0.0.0.0:8788` 이어야 LAN 가능
 - 다른 기기에서: `Test-NetConnection 192.168.0.10 -Port 8788` → `TcpTestSucceeded: True`
-- 되돌리기: `Remove-NetFirewallRule -DisplayName "MyBabyPortal 8788"`
+- 되돌리기: `Remove-NetFirewallRule -DisplayName "MyFamilyPortal 8788"`
 - GUI: `wf.msc` → 인바운드 규칙 → 새 규칙 → 포트 → TCP 8788 → 허용
 - ⚠️ `0.0.0.0`는 같은 WiFi의 누구나 접속 가능 → **Private + LocalSubnet** 제한 유지
 
@@ -137,7 +137,7 @@ New-NetFirewallRule -DisplayName "MyBabyPortal 8788" -Direction Inbound `
 
 ## 5. 폴더 구조
 ```
-MyBabyPortal/    # 저장소 루트(python serve.py)
+MyFamilyPortal/    # 저장소 루트(python serve.py)
 ├─ app/            # 서버·프론트(FastAPI + 정적 SPA, app/static)
 ├─ data/           # (git 제외) portal.db + files/ 첨부 + secrets/(인증정보) + certs/(TLS)
 ├─ docs/           # 설계 문서, 가이드
@@ -173,7 +173,7 @@ MyBabyPortal/    # 저장소 루트(python serve.py)
 ## 8. 자주 겪는 문제
 | 증상 | 조치 |
 |---|---|
-| `python` 인식 안 됨 | Miniforge Prompt에서 실행 / PATH 확인 / `conda activate mybabyportal` |
+| `python` 인식 안 됨 | Miniforge Prompt에서 실행 / PATH 확인 / `conda activate myfamilyportal` |
 | 실행 시 `ModuleNotFoundError` | `pip install -r requirements.txt` 재실행(가상환경 활성 상태에서) |
 | 화면이 안 바뀜 | **강력 새로고침(F5)** — 프론트 캐시 (`index.html`의 `js/main.js?v=` 올림) |
 | 마이크(녹음) 무반응 | 미리보기 창은 마이크 차단 → **http://127.0.0.1:8788** 또는 HTTPS로 직접 열고 "허용" |
@@ -182,7 +182,7 @@ MyBabyPortal/    # 저장소 루트(python serve.py)
 | 폰에서 https로 강제 이동 | 평문 http 대신 **`python serve.py https`** 사용(§3 ②-b) |
 | 캘린더가 느림 | 날짜 필터가 적용되는지 확인(이미 최적화됨). 구글 동기화는 🔄 버튼 사용 |
 | 구글 동기화 실패 | [GoogleCalendar-Setup.md](docs/GoogleCalendar-Setup.md) §7(문제 해결) |
-| 발음평가에 "Speech SDK 미설치" | `conda activate mybabyportal` → `pip install azure-cognitiveservices-speech` → 서버 재시작 (§12) |
+| 발음평가에 "Speech SDK 미설치" | `conda activate myfamilyportal` → `pip install azure-cognitiveservices-speech` → 서버 재시작 (§12) |
 | 포트 충돌 | `PORTAL_PORT` 환경변수로 다른 포트 지정 |
 
 ---
@@ -201,7 +201,7 @@ MyBabyPortal/    # 저장소 루트(python serve.py)
 ### 10.1 필요한 것 — opencv 한 줄
 크롭은 `opencv-python`이 있을 때만 동작합니다. **없어도 포털은 정상 동작**(원본만 저장)합니다.
 ```bash
-conda activate mybabyportal
+conda activate myfamilyportal
 pip install opencv-python numpy
 ```
 (`requirements.txt`에도 포함되어 있어 `pip install -r requirements.txt` 로 함께 설치됩니다.)
@@ -238,7 +238,7 @@ python -c "import cv2; print('cv2', cv2.__version__)"
 ### Azure 발음평가 — SDK 설치 (실채점에 필요)
 `azure_speech` 키만으로는 부족합니다 — **서버 환경에 Speech SDK 패키지가 설치**되어 있어야 합니다:
 ```bash
-conda activate mybabyportal
+conda activate myfamilyportal
 pip install azure-cognitiveservices-speech
 python -c "import azure.cognitiveservices.speech; print('OK')"    # 설치 확인
 ```

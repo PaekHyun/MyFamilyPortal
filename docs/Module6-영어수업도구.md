@@ -300,7 +300,7 @@
 
 ---
 
-## 15. 구현 현황 (2026-12-17 · MyBabyPortal)
+## 15. 구현 현황 (2026-12-17 · MyFamilyPortal)
 
 ### 15.1 화면/모드
 - **영어 탭 = 2 서브탭**: `🎧 학습` / `🗂 자료관리`. **설정은 한 개의 저장 버튼**(탭당).
@@ -388,7 +388,7 @@ WAV 업로드(2KB 미만 → 400 "녹음이 너무 짧아요")
 → english_attempts 저장(mode/page_id/audio_path/detail(JSON 전체)/reference_text/source) + 게이미피케이션 점수(90+ 20 / 70+ 10 / 참여 5)
 ```
 - **참고 텍스트**: 따라읽기 = 페이지 OCR 원문. 그림 모드 = `채점 참고` 드롭다운 — **AI 설명 전문**(phrase_cache text_en) / **짧은 목표 문장**(`POST /english/target-sentence` — LLM 생성 + `english_targets` 캐시(페이지×단계), 설명 없으면 400) / **자유 말하기**(참고 없음 → unscripted, 완전성·억양 표시 생략).
-- **SDK 미설치 환경 대응**: `azure-cognitiveservices-speech`는 **lazy import** — 미설치여도 앱 기동·폴백 체인 정상(`"Speech SDK 미설치"` 사유로 ② 진행). 프로덕션(conda mybabyportal)에서 실제 Azure 채점 쓰려면 `pip install azure-cognitiveservices-speech` 필요.
+- **SDK 미설치 환경 대응**: `azure-cognitiveservices-speech`는 **lazy import** — 미설치여도 앱 기동·폴백 체인 정상(`"Speech SDK 미설치"` 사유로 ② 진행). 프로덕션(conda myfamilyportal)에서 실제 Azure 채점 쓰려면 `pip install azure-cognitiveservices-speech` 필요.
 - **PA 실패 사유 진단**: 인식 취소(인증 실패 등)는 `CancellationReason + 오류 상세`까지 reason에 실음(401 키 오류 즉시 구분 — §15.9 test-azure와 동일 가치).
 
 **이력·재생·삭제**:

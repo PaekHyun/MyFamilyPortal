@@ -590,7 +590,7 @@ def export_settings():
         else:
             out[k] = v
     out["sync_minutes"] = sync_minutes()      # google_calendar.json 에 저장된 값
-    return {"app": "MyBabyPortal", "export_version": 1,
+    return {"app": "MyFamilyPortal", "export_version": 1,
             "exported_at": datetime.now().isoformat(timespec="seconds"),
             "settings": out}
 

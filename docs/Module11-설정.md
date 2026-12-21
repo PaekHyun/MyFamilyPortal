@@ -46,7 +46,7 @@
 
 ### export/import 형식
 ```json
-{ "app": "MyBabyPortal", "export_version": 1, "exported_at": "...",
+{ "app": "MyFamilyPortal", "export_version": 1, "exported_at": "...",
   "settings": { "sync_minutes": 10, "en_tts_rate": "1.25", "pic_level_count": "5", ... } }
 ```
 - **비밀값(API 키)은 내보내지 않는다** — 키는 `data/secrets/_cred_key.json`을 별도 복사하거나 설정 화면에서 재입력.
@@ -62,7 +62,7 @@
 - 파일: `app/static/js/settings.js` — `viewSettings()` (공통 유틸 `loadCfg()`, `lhOf()`는 `app/static/js/core.js`)
 - 줄바꿈 표시 공용 헬퍼: `nl2br()` (esc 후 `\n` → `<br>`)
 
-## 7. 구현 현황 (2026-12-14 · MyBabyPortal)
+## 7. 구현 현황 (2026-12-14 · MyFamilyPortal)
 - **동작**: 설정 탭(코드 없이 진입), 캘린더 동기화 주기, 게시판 글쓴이·줄간격, 부모 일기 줄간격, 아이 일기 옵션
 - **저장 UI**: **탭당 저장 버튼 1개**(`💾 설정 저장`). 영어 탭은 모든 입력(발음평가·줄간격·TTS·권끝 넘기기·LLM)을 **한 번에 저장**
 - **아이 일기 탭(동작)**:
@@ -111,7 +111,7 @@
 
 - **목적**: 사진·영상·음성 등 용량 큰 **첨부 파일만** NAS에 바로 저장. **DB(`portal.db`)·시크릿·인증서는 항상 로컬** 유지(SQLite를 공유 폴더에 올리면 동시 쓰기에서 손상될 수 있음).
 - **저장소 탭** (`_setTab === "storage"`): NAS 주소 · 사용자 이름 · 비밀번호 입력 + 🧪 연결 테스트 + 💾 NAS에 저장 사용 + (활성 시) 🔙 로컬로 돌아가기.
-- **주소**: UNC 공유 폴더(`\\NAS\public\MyBabyPortal`) 또는 Windows 매핑 드라이브(`Z:\MyBabyPortal`). UNC는 서버 프로세스가 **`net use`** 로 공유 접속을 확립(자격증명은 그 세션용).
+- **주소**: UNC 공유 폴더(`\\NAS\public\MyFamilyPortal`) 또는 Windows 매핑 드라이브(`Z:\MyFamilyPortal`). UNC는 서버 프로세스가 **`net use`** 로 공유 접속을 확립(자격증명은 그 세션용).
 - **자격증명**: `data/secrets/nas.json` (`{user,password}`) — **비밀값(git 제외 · JSON 내보내기 제외)**. `nas_enabled`/`nas_path`는 `settings` 테이블.
 - **기존 파일 이전**: [💾 NAS에 저장 사용] → 접속 확인 → **로컬 `data/files` → `<NAS>/files` 백그라운드 복사**(진행률 폴링) → 복사+크기 검증+재정합 후 **자동 전환**(`storage.apply()`). 전환 전까지 앱은 로컬을 그대로 써서 깨지는 구간이 없고, **로컬 원본은 백업으로 보존**.
 - **런타임 전환**: `config.FILES_DIR`/`EXPORTS_DIR`를 모듈 `__getattr__`(PEP 562)로 동적 해석 — `storage.apply()`가 인메모리 오버라이드를 켜고 끄므로 **호출부(~15곳) 수정 불필요**. 시작업에 `main.py`가 `apply()` 호출(NAS 접속 불가 시 **로컬 폴백**).

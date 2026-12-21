@@ -50,7 +50,7 @@ export async function viewSettings() {
     $("#setExport").onclick = async () => {
       try {
         const d = await api("/settings/export");
-        const fname = `mybabyportal-settings-${today()}.json`;
+        const fname = `myfamilyportal-settings-${today()}.json`;
         const blob = new Blob([JSON.stringify(d, null, 2)], { type: "application/json" });
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);

@@ -35,7 +35,7 @@ def _pc_dirs() -> list:
     root = config.ROOT
     cands += [
         root.parent.parent / "PerspectiveCrop",   # 저장소의 형제 폴더
-        root.parent / "PerspectiveCrop",           # 저장소 안(MyBabyPortal/)
+        root.parent / "PerspectiveCrop",           # 저장소 안(MyFamilyPortal/)
         root / "PerspectiveCrop",
     ]
     return cands

@@ -1,6 +1,6 @@
 # Google 캘린더 연동 체크리스트 (집에서 진행)
 
-> 대상: MyBabyPortal 포털 (구현: `app/gcal.py` + `app/modules/calendar.py`)
+> 대상: MyFamilyPortal 포털 (구현: `app/gcal.py` + `app/modules/calendar.py`)
 > ⚠️ **최초 인증과 동기화는 구글 접속이 되는 네트워크(집/미니PC)에서** 해야 합니다. 회사·폐쇄망에서는 `accounts.google.com` 등이 막혀 실패합니다.
 > ⚠️ 토큰은 **7일 만료**를 피하려면 OAuth 동의 화면을 **"프로덕션(In production)"으로 게시**하세요.
 
@@ -27,7 +27,7 @@
    - [ ] (미게시 시) **테스트 사용자**에 본인 계정 추가
    - [ ] **게시 상태 → "프로덕션"** 으로 변경 (토큰 7일 만료 방지)
      - 현재 콘솔 경로: **Google Auth Platform → Audience → Publishing status → Publish app** (`console.cloud.google.com/auth/audience`)
-     - "앱을 게시하려면 **브랜딩(Branding)** 페이지에서 구성을 완료해야 합니다" 메시지 → **Google Auth Platform → Branding** 에서 **앱 이름**(예: MyBabyPortal) + **사용자 지원 이메일**(본인 메일) 입력·저장 후 다시 Publish app → "Push to production?" → Confirm (2026-12-16 실측: Testing 상태 확인됨 — 7일 만료가 400 invalid_grant의 원인)
+     - "앱을 게시하려면 **브랜딩(Branding)** 페이지에서 구성을 완료해야 합니다" 메시지 → **Google Auth Platform → Branding** 에서 **앱 이름**(예: MyFamilyPortal) + **사용자 지원 이메일**(본인 메일) 입력·저장 후 다시 Publish app → "Push to production?" → Confirm (2026-12-16 실측: Testing 상태 확인됨 — 7일 만료가 400 invalid_grant의 원인)
      - 게시 후 재연결 동의 화면에 "구글이 이 앱을 검증하지 않았습니다" 경고 → **고급 → 계속** (개인 사용엔 정상)
 4. [ ] **사용자 인증 정보 → OAuth 클라이언트 ID 만들기 → 애플리케이션 유형: 데스크톱 앱**
    - [ ] 발급된 **client_id**, **client_secret** 복사
@@ -70,7 +70,7 @@ Google 캘린더 웹 → 왼쪽 목록 → 해당 캘린더 **⋮ → 설정 및
 ---
 
 ## 4. 서버 실행
-- [ ] `MyBabyPortal` 폴더에서 실행:
+- [ ] `MyFamilyPortal` 폴더에서 실행:
   - `python -m uvicorn app.main:app --host 127.0.0.1 --port 8788` (또는 `run.bat`)
 - [ ] 브라우저에서 `http://127.0.0.1:8788` 접속 → 화면 정상 표시
 
