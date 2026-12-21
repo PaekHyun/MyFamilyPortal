@@ -103,7 +103,7 @@ GOOGLE_TZ = os.environ.get("PORTAL_TZ", "Asia/Seoul")     # 구글 이벤트 시
 
 # 모듈 첨부 하위 폴더
 FILES_SUBDIRS = [
-    "calendar", "diary-kid", "diary-parents", "english", "notes", "board", "misc",
+    "calendar", "diary-kid", "diary-parents", "english", "notes", "board", "misc", "trips",
 ]
 
 

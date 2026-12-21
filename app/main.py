@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__, config, db, storage
 from .favicon import router as favicon_router
-from .modules import album, board, calendar, diary_kid, diary_parents, english, home, notes, progress, search, settings
+from .modules import album, board, calendar, diary_kid, diary_parents, english, home, notes, progress, search, settings, trips
 
 # .js MIME 보정: Windows에서는 mimetypes가 레지스트리 때문에 .js를 text/plain으로
 # 잡기도 하는데, 브라우저는 JavaScript가 아닌 MIME의 스크립트/ES 모듈을 실행을 차단한다.
@@ -34,7 +34,7 @@ elif _storage_state.get("error"):
     print(f"[storage] NAS 접속 실패 → 로컬 저장: {_storage_state.get('error')}")
 
 # 모듈 라우터
-for r in (home, calendar, diary_kid, diary_parents, progress, english, board, notes, search, album, settings):
+for r in (home, calendar, diary_kid, diary_parents, progress, english, board, notes, search, album, trips, settings):
     app.include_router(r.router)
 
 # 파비콘(브라우저 자동 요청 404 방지)

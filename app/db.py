@@ -318,6 +318,73 @@ CREATE TABLE IF NOT EXISTS album_exports (
     created_at   TEXT
 );
 
+-- ── 모듈 12 여행 ────────────────────────────
+-- 여행 1건(trips) — 국내(domestic)/해외(overseas). cities·members는 JSON 배열 문자열.
+CREATE TABLE IF NOT EXISTS trips (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    title        TEXT NOT NULL,
+    start_date   TEXT NOT NULL,
+    end_date     TEXT,
+    trip_type    TEXT NOT NULL DEFAULT 'domestic',
+    regions      TEXT,
+    cities       TEXT,
+    transport    TEXT,
+    lodging      TEXT,
+    total_cost   INTEGER,
+    members      TEXT,
+    cover_file   TEXT,
+    notes        TEXT,
+    source       TEXT NOT NULL DEFAULT 'manual',
+    sort_order   INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_trips_start ON trips(start_date);
+CREATE INDEX IF NOT EXISTS idx_trips_type ON trips(trip_type);
+
+-- 날짜별 활동(일정). day_index=여행 within 일차(1부터), date=실날짜, time_slot='09:00' 등.
+CREATE TABLE IF NOT EXISTS trip_activities (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    trip_id      INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+    day_index    INTEGER,
+    date         TEXT,
+    time_slot    TEXT,
+    category     TEXT NOT NULL DEFAULT 'etc',
+    title        TEXT NOT NULL,
+    detail       TEXT,
+    place_link   TEXT,
+    price        INTEGER,
+    sort_order   INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_acts_trip ON trip_activities(trip_id);
+
+-- 여행 사진 — rel_path는 config.FILES_DIR 기준(NAS 설정 자동 추종). activity_id는 선택 연결.
+CREATE TABLE IF NOT EXISTS trip_photos (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    trip_id      INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+    activity_id  INTEGER REFERENCES trip_activities(id) ON DELETE SET NULL,
+    rel_path     TEXT NOT NULL,
+    thumb_path   TEXT,
+    mime         TEXT,
+    bytes        INTEGER,
+    sha256       TEXT,
+    caption      TEXT,
+    taken_at     TEXT,
+    sort_order   INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_photos_trip ON trip_photos(trip_id);
+
+-- 도시 레지스트리(지도 핀·방문 횟수 집계용). name UNIQUE. 방문 횟수는 trips.cities에서 동적 계산.
+CREATE TABLE IF NOT EXISTS trip_cities (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name         TEXT NOT NULL UNIQUE,
+    region       TEXT,
+    trip_type    TEXT NOT NULL DEFAULT 'domestic',
+    lat          REAL,
+    lng          REAL
+);
+
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER);
 """
 

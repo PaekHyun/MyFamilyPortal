@@ -1,0 +1,515 @@
+# -*- coding: utf-8 -*-
+"""모듈 12 — 여행 (국내/해외 여행 기록·일정·사진·방문도시 지도·통계).
+
+설계: docs/Module12-여행.md. 2026-12-21 검토 완료(사용자 7개 확인 사항 반영).
+- trips(여행) / trip_activities(날짜별 일정) / trip_photos(사진) / trip_cities(도시 레지스트리).
+- 사진은 utils.save_upload("trips", ...)로 config.FILES_DIR/trips/ 아래 저장 → NAS 저장소 설정이 자동 추종.
+- 방문 횟수는 trips.cities(JSON 배열)에서 동적 집계 — trip_cities는 이름·도·위경도 레지스트리.
+- 국내(domestic)/해외(overseas) 구분. 홈 위젯(다가올 여행/방문도시 지도/여행 통계) 데이터를 /widget로 제공.
+"""
+from __future__ import annotations
+
+import json
+from datetime import date as _date
+
+from fastapi import APIRouter, File, HTTPException, UploadFile
+
+from .. import db, utils
+
+router = APIRouter(prefix="/api/v1/trips", tags=["trips"])
+
+_CATEGORIES = ("sight", "food", "stay", "transit", "etc")
+_TRIP_TYPES = ("domestic", "overseas")
+
+
+# ── 도시 레지스트리(지도 핀·도별 색상용) — 이름·도·위경도. 방문 횟수는 trips.cities에서 집계 ──
+# (name, region, lat, lng, trip_type)
+_CITY_SEED = [
+    # 광역시·특별자치시
+    ("서울특별시", "서울", 37.5665, 126.9780, "domestic"),
+    ("부산광역시", "부산", 35.1796, 129.0756, "domestic"),
+    ("대구광역시", "대구", 35.8714, 128.6014, "domestic"),
+    ("인천광역시", "인천", 37.4563, 126.7052, "domestic"),
+    ("광주광역시", "광주", 35.1595, 126.8526, "domestic"),
+    ("대전광역시", "대전", 36.3504, 127.3845, "domestic"),
+    ("울산광역시", "울산", 35.5384, 129.3114, "domestic"),
+    ("세종특별자치시", "세종", 36.4800, 127.2890, "domestic"),
+    # 서울 근처/경기
+    ("수원시", "경기", 37.2636, 127.0286, "domestic"),
+    ("용인시", "경기", 37.2411, 127.1776, "domestic"),
+    ("가평군", "경기", 37.8313, 127.5094, "domestic"),
+    ("양평군", "경기", 37.4913, 127.4875, "domestic"),
+    ("포천시", "경기", 37.8949, 127.1841, "domestic"),
+    ("여주", "경기", 37.2986, 127.6373, "domestic"),
+    # 강원
+    ("춘천시", "강원", 37.8813, 127.7300, "domestic"),
+    ("원주시", "강원", 37.3422, 127.9202, "domestic"),
+    ("속초시", "강원", 38.2070, 128.5918, "domestic"),
+    ("강릉시", "강원", 37.7519, 128.8761, "domestic"),
+    ("동해시", "강원", 37.5247, 129.1143, "domestic"),
+    ("삼척시", "강원", 37.4499, 129.1650, "domestic"),
+    ("태백시", "강원", 37.1644, 128.9854, "domestic"),
+    ("평창군", "강원", 37.6036, 128.3902, "domestic"),
+    ("횡성군", "강원", 37.6769, 128.1697, "domestic"),
+    ("양구군", "강원", 38.1068, 128.0094, "domestic"),
+    ("인제군", "강원", 38.0691, 128.1702, "domestic"),
+    ("고성군", "강원", 38.1171, 128.4533, "domestic"),
+    ("양양군", "강원", 38.0754, 128.6191, "domestic"),
+    # 충청북도
+    ("충주시", "충북", 36.9910, 127.9259, "domestic"),
+    ("제천시", "충북", 36.6424, 127.4890, "domestic"),
+    ("영월군", "충북", 37.1831, 128.4617, "domestic"),
+    ("보은군", "충북", 36.4895, 127.7261, "domestic"),
+    ("진천군", "충북", 36.8551, 127.4354, "domestic"),
+    ("단양군", "충북", 36.9846, 128.3654, "domestic"),
+    # 충청남도
+    ("천안시", "충남", 36.8151, 127.1139, "domestic"),
+    ("공주시", "충남", 36.4465, 127.0576, "domestic"),
+    ("계룡시", "충남", 36.2789, 127.0064, "domestic"),
+    ("논산시", "충남", 36.1873, 127.0900, "domestic"),
+    ("아산시", "충남", 36.7898, 127.0019, "domestic"),
+    ("서산시", "충남", 36.7849, 126.4503, "domestic"),
+    ("당진시", "충남", 36.8939, 126.6296, "domestic"),
+    ("태안군", "충남", 36.7457, 126.2984, "domestic"),
+    ("부여군", "충남", 36.2744, 126.9110, "domestic"),
+    # 전라북도
+    ("전주시", "전북", 35.8242, 127.1480, "domestic"),
+    ("군산시", "전북", 35.9884, 126.7100, "domestic"),
+    ("익산시", "전북", 35.9483, 126.7900, "domestic"),
+    ("남원시", "전북", 35.4163, 127.3809, "domestic"),
+    ("임실군", "전북", 35.9481, 127.1172, "domestic"),
+    ("무주군", "전북", 36.0506, 127.6300, "domestic"),
+    # 전라남도
+    ("순천시", "전남", 34.9506, 127.4872, "domestic"),
+    ("목포시", "전남", 34.8118, 126.3922, "domestic"),
+    ("여수시", "전남", 34.7604, 127.6622, "domestic"),
+    ("나주시", "전남", 35.0158, 126.7107, "domestic"),
+    ("광양시", "전남", 34.9406, 127.6957, "domestic"),
+    ("고흥군", "전남", 34.6078, 127.2886, "domestic"),
+    ("보성군", "전남", 34.7281, 127.0650, "domestic"),
+    ("완도군", "전남", 34.3033, 126.7100, "domestic"),
+    ("강진군", "전남", 34.6410, 126.7674, "domestic"),
+    # 경상북도
+    ("경주시", "경북", 35.8562, 129.2247, "domestic"),
+    ("포항시", "경북", 36.0190, 129.3435, "domestic"),
+    ("안동시", "경북", 36.5684, 128.7294, "domestic"),
+    ("김천시", "경북", 36.1396, 128.1136, "domestic"),
+    ("구미시", "경북", 36.1195, 128.3446, "domestic"),
+    ("울진군", "경북", 36.9930, 129.4022, "domestic"),
+    ("울릉군", "경북", 37.4845, 130.9011, "domestic"),
+    ("봉화군", "경북", 36.8931, 128.7327, "domestic"),
+    # 경상남도
+    ("통영시", "경남", 34.8545, 128.4330, "domestic"),
+    ("거제시", "경남", 34.8820, 128.6210, "domestic"),
+    ("진주시", "경남", 35.1800, 128.1076, "domestic"),
+    ("사천시", "경남", 35.0034, 128.0643, "domestic"),
+    ("하동군", "경남", 35.2430, 127.9040, "domestic"),
+    ("남해군", "경남", 34.8377, 127.8927, "domestic"),
+    ("함양군", "경남", 35.5216, 127.7240, "domestic"),
+    ("산청군", "경남", 35.4156, 127.8741, "domestic"),
+    # 제주
+    ("제주시", "제주", 33.4996, 126.5312, "domestic"),
+    ("서귀포시", "제주", 33.2542, 126.5600, "domestic"),
+    # 해외
+    ("파리", "해외", 48.8566, 2.3522, "overseas"),
+]
+
+_seeded = False
+
+
+def _ensure_cities_seeded() -> None:
+    """도시 레지스트리 1회 시드(멱등 — INSERT OR IGNORE). 이미 있으면 추가 안 함."""
+    global _seeded
+    if _seeded:
+        return
+    try:
+        with db.tx() as c:
+            for name, region, lat, lng, ttype in _CITY_SEED:
+                c.execute("INSERT OR IGNORE INTO trip_cities(name, region, lat, lng, trip_type) "
+                          "VALUES (?,?,?,?,?)", (name, region, lat, lng, ttype))
+        _seeded = True
+    except Exception as e:  # noqa: BLE001
+        # 시드 실패가 API 전체를 막지 않는다 — 다음 요청에 재시도.
+        raise HTTPException(500, f"도시 레지스트리 시드 실패 {type(e).__name__}: {e}")
+
+
+def _json_list(s: str | None) -> list:
+    try:
+        v = json.loads(s) if s else []
+        return v if isinstance(v, list) else []
+    except Exception:  # noqa: BLE001
+        return [x.strip() for x in (s or "").split(",") if x.strip()]
+
+
+def _trip_dict(row) -> dict:
+    d = dict(row)
+    d["cities"] = _json_list(d.get("cities"))
+    d["members"] = _json_list(d.get("members"))
+    return d
+
+
+def _city_visits() -> dict:
+    """trips.cities 집계 → {도시이름: 방문횟수}."""
+    counts: dict = {}
+    for r in db.query("SELECT cities FROM trips"):
+        for c in _json_list(r["cities"]):
+            if isinstance(c, str) and c.strip():
+                key = c.strip()
+                counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def _dday(start_date: str | None) -> dict:
+    if not start_date:
+        return {"dday": "", "days": None}
+    info = utils.dday_info(start_date, False)
+    return {"dday": info.get("dday", ""), "days": info.get("days")}
+
+
+# ── 여행 CRUD ──────────────────────────────
+@router.get("")
+def list_trips(trip_type: str | None = None, q: str | None = None, limit: int = 200):
+    """여행 목록 — trip_type(domestic/overseas)·검색어(q) 필터. 최신 시작일 순."""
+    _ensure_cities_seeded()
+    sql = ("SELECT t.*, (SELECT COUNT(*) FROM trip_photos p WHERE p.trip_id=t.id) AS photo_count "
+           "FROM trips t")
+    conds, params = [], []
+    if trip_type in _TRIP_TYPES:
+        conds.append("t.trip_type = ?"); params.append(trip_type)
+    if q:
+        conds.append("(t.title LIKE ? OR t.regions LIKE ? OR t.cities LIKE ? OR t.notes LIKE ?)")
+        params += [f"%{q}%"] * 4
+    if conds:
+        sql += " WHERE " + " AND ".join(conds)
+    sql += " ORDER BY t.start_date DESC, t.id DESC LIMIT ?"
+    params.append(limit)
+    trips = [_trip_dict(r) for r in db.query(sql, tuple(params))]
+    for t in trips:
+        t.update(_dday(t.get("start_date")))
+    return {"trips": trips}
+
+
+@router.get("/upcoming")
+def upcoming(limit: int = 5):
+    """다가올 여행(미래) 우선, 없으면 최근 여행 — 홈 위젯 왼쪽 칸."""
+    _ensure_cities_seeded()
+    today = _date.today().isoformat()
+    future = [_trip_dict(r) for r in db.query(
+        "SELECT * FROM trips WHERE start_date >= ? ORDER BY start_date ASC LIMIT ?", (today, limit))]
+    out = future
+    if len(out) < limit:  # 미래 부족하면 최근 과거로 채움
+        past = [_trip_dict(r) for r in db.query(
+            "SELECT * FROM trips WHERE start_date < ? ORDER BY start_date DESC LIMIT ?",
+            (today, limit - len(out)))]
+        out += past
+    for t in out:
+        t.update(_dday(t.get("start_date")))
+    return {"trips": out}
+
+
+@router.get("/stats")
+def stats():
+    """여행 통계 — 총 횟수·국내/해외·연도별·지역별·상위 도시·총 비용."""
+    _ensure_cities_seeded()
+    rows = db.query("SELECT start_date, end_date, trip_type, regions, cities, total_cost FROM trips")
+    total = len(rows)
+    domestic = sum(1 for r in rows if r["trip_type"] == "domestic")
+    overseas = total - domestic
+    visits = _city_visits()
+    total_visits = sum(visits.values())
+    by_year: dict = {}
+    by_region: dict = {}
+    total_cost = 0
+    for r in rows:
+        y = (r["start_date"] or "")[:4]
+        if y.isdigit():
+            by_year[y] = by_year.get(y, 0) + 1
+        for reg in (r["regions"] or "").replace("，", ",").split(","):
+            reg = reg.strip()
+            if reg:
+                by_region[reg] = by_region.get(reg, 0) + 1
+        total_cost += r["total_cost"] or 0
+    top_cities = sorted(visits.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
+    return {
+        "total_trips": total, "domestic": domestic, "overseas": overseas,
+        "total_city_visits": total_visits, "distinct_cities": len(visits),
+        "by_year": dict(sorted(by_year.items())), "by_region": dict(sorted(by_region.items(), key=lambda kv: -kv[1])),
+        "top_cities": [{"city": c, "count": n} for c, n in top_cities],
+        "total_cost": total_cost,
+    }
+
+
+@router.get("/map")
+def map_data():
+    """방문 도시 지도 데이터 — 도시별 방문 횟수 + 레지스트리(도·위경도). 시·도 집계 포함."""
+    _ensure_cities_seeded()
+    visits = _city_visits()
+    cities, reg_names = [], set()
+    for r in db.query("SELECT name, region, lat, lng, trip_type FROM trip_cities"):
+        name = r["name"]
+        reg_names.add(name)
+        cities.append({"name": name, "region": r["region"], "lat": r["lat"], "lng": r["lng"],
+                       "trip_type": r["trip_type"], "count": visits.get(name, 0)})
+    # 레지스트리에 없는 방문 도시(횟수만 — 핀 없음)도 포함
+    for name, cnt in visits.items():
+        if name not in reg_names:
+            cities.append({"name": name, "region": None, "lat": None, "lng": None,
+                           "trip_type": "domestic", "count": cnt})
+    cities.sort(key=lambda c: (-c["count"], c["name"]))
+    regions: dict = {}
+    for c in cities:
+        if c["region"]:
+            regions[c["region"]] = regions.get(c["region"], 0) + c["count"]
+    return {"cities": cities, "regions": dict(sorted(regions.items(), key=lambda kv: -kv[1]))}
+
+
+@router.get("/widget")
+def widget():
+    """홈 화면 여행 탭(3등분) 데이터 — 왼쪽:다가올 여행 / 가운데:방문도시 지도 / 오른쪽:여행 통계."""
+    up = upcoming(limit=3)
+    md = map_data()
+    st = stats()
+    # 가운데 지도용: 방문 횟수 있는 도시만(핀), 시·도 집계는 map_data가 제공.
+    visited = [c for c in md["cities"] if c["count"] > 0]
+    return {"upcoming": up["trips"], "map": {"cities": visited, "regions": md["regions"]}, "stats": st}
+
+
+@router.get("/{tid}")
+def get_trip(tid: int):
+    """여행 상세 — 기본정보 + 날짜별 일정(day_index 그룹) + 사진."""
+    _ensure_cities_seeded()
+    row = db.query_one("SELECT * FROM trips WHERE id=?", (tid,))
+    if not row:
+        raise HTTPException(404, "여행을 찾을 수 없습니다")
+    trip = _trip_dict(row)
+    trip.update(_dday(trip.get("start_date")))
+    acts = [dict(a) for a in db.query(
+        "SELECT * FROM trip_activities WHERE trip_id=? ORDER BY day_index, sort_order, id", (tid,))]
+    photos = [dict(p) for p in db.query(
+        "SELECT * FROM trip_photos WHERE trip_id=? ORDER BY sort_order, id", (tid,))]
+    # 날짜별 그룹
+    days: dict = {}
+    for a in acts:
+        key = a.get("date") or f"day{a.get('day_index')}"
+        days.setdefault(key, {"date": a.get("date"), "day_index": a.get("day_index"), "items": []})
+        days[key]["items"].append(a)
+    trip["days"] = list(days.values())
+    trip["activities"] = acts
+    trip["photos"] = photos
+    return {"trip": trip}
+
+
+@router.post("")
+def create_trip(payload: dict):
+    """여행 생성. cities/members는 list 또는 쉼표 문자열."""
+    _ensure_cities_seeded()
+    title = (payload.get("title") or "").strip()
+    start = (payload.get("start_date") or "").strip()
+    if not title:
+        raise HTTPException(400, "제목을 입력하세요")
+    if not start:
+        raise HTTPException(400, "시작 날짜를 입력하세요")
+    ttype = payload.get("trip_type") or "domestic"
+    if ttype not in _TRIP_TYPES:
+        ttype = "domestic"
+    cities = payload.get("cities") or []
+    if isinstance(cities, str):
+        cities = [x.strip() for x in cities.split(",") if x.strip()]
+    members = payload.get("members") or []
+    if isinstance(members, str):
+        members = [x.strip() for x in members.split(",") if x.strip()]
+    with db.tx() as c:
+        cur = c.execute(
+            "INSERT INTO trips(title, start_date, end_date, trip_type, regions, cities, transport, "
+            "lodging, total_cost, members, cover_file, notes, source, sort_order, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (title, start, payload.get("end_date") or start, ttype,
+             (payload.get("regions") or "").strip(), json.dumps(cities, ensure_ascii=False),
+             payload.get("transport"), payload.get("lodging"),
+             payload.get("total_cost"), json.dumps(members, ensure_ascii=False),
+             payload.get("cover_file"), payload.get("notes"),
+             payload.get("source") or "manual", payload.get("sort_order") or 0, utils.now_iso()))
+        tid = cur.lastrowid
+    return {"id": tid}
+
+
+_TRIP_FIELDS = ("title", "start_date", "end_date", "trip_type", "regions", "transport",
+                "lodging", "total_cost", "cover_file", "notes", "sort_order")
+
+
+@router.patch("/{tid}")
+def update_trip(tid: int, payload: dict):
+    """여행 수정. cities/members(list·쉼표)도 갱신 가능."""
+    _ensure_cities_seeded()
+    row = db.query_one("SELECT id FROM trips WHERE id=?", (tid,))
+    if not row:
+        raise HTTPException(404, "여행을 찾을 수 없습니다")
+    sets, params = [], []
+    for f in _TRIP_FIELDS:
+        if f in payload:
+            sets.append(f"{f} = ?"); params.append(payload[f])
+    if "trip_type" in payload and payload["trip_type"] not in _TRIP_TYPES:
+        payload["trip_type"] = "domestic"
+    if "cities" in payload:
+        cities = payload["cities"]
+        if isinstance(cities, str):
+            cities = [x.strip() for x in cities.split(",") if x.strip()]
+        sets.append("cities = ?"); params.append(json.dumps(cities, ensure_ascii=False))
+    if "members" in payload:
+        members = payload["members"]
+        if isinstance(members, str):
+            members = [x.strip() for x in members.split(",") if x.strip()]
+        sets.append("members = ?"); params.append(json.dumps(members, ensure_ascii=False))
+    if sets:
+        params.append(tid)
+        with db.tx() as c:
+            c.execute(f"UPDATE trips SET {', '.join(sets)} WHERE id = ?", tuple(params))
+    return {"ok": True}
+
+
+@router.delete("/{tid}")
+def delete_trip(tid: int):
+    """여행 삭제 — 사진 파일도 함께 삭제(DB CASCADE는 파일 못 지움)."""
+    _ensure_cities_seeded()
+    photos = db.query("SELECT rel_path, thumb_path FROM trip_photos WHERE trip_id=?", (tid,))
+    with db.tx() as c:
+        c.execute("DELETE FROM trips WHERE id=?", (tid,))
+    for p in photos:
+        for rel in (p["rel_path"], p["thumb_path"]):
+            if rel:
+                utils.delete_file(rel)
+    return {"ok": True}
+
+
+# ── 일정(활동) CRUD ──────────────────────────────
+@router.post("/{tid}/activities")
+def create_activity(tid: int, payload: dict):
+    _ensure_cities_seeded()
+    if not db.query_one("SELECT id FROM trips WHERE id=?", (tid,)):
+        raise HTTPException(404, "여행을 찾을 수 없습니다")
+    title = (payload.get("title") or "").strip()
+    if not title:
+        raise HTTPException(400, "일정 제목을 입력하세요")
+    cat = payload.get("category") or "etc"
+    if cat not in _CATEGORIES:
+        cat = "etc"
+    with db.tx() as c:
+        cur = c.execute(
+            "INSERT INTO trip_activities(trip_id, day_index, date, time_slot, category, title, "
+            "detail, place_link, price, sort_order, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (tid, payload.get("day_index"), payload.get("date"), payload.get("time_slot"), cat,
+             title, payload.get("detail"), payload.get("place_link"), payload.get("price"),
+             payload.get("sort_order") or 0, utils.now_iso()))
+        aid = cur.lastrowid
+    return {"id": aid}
+
+
+@router.patch("/activities/{aid}")
+def update_activity(aid: int, payload: dict):
+    row = db.query_one("SELECT id FROM trip_activities WHERE id=?", (aid,))
+    if not row:
+        raise HTTPException(404, "일정을 찾을 수 없습니다")
+    sets, params = [], []
+    for f in ("day_index", "date", "time_slot", "category", "title", "detail", "place_link",
+              "price", "sort_order"):
+        if f in payload:
+            sets.append(f"{f} = ?"); params.append(payload[f])
+    if "category" in payload and payload["category"] not in _CATEGORIES:
+        payload["category"] = "etc"
+    if sets:
+        params.append(aid)
+        with db.tx() as c:
+            c.execute(f"UPDATE trip_activities SET {', '.join(sets)} WHERE id = ?", tuple(params))
+    return {"ok": True}
+
+
+@router.delete("/activities/{aid}")
+def delete_activity(aid: int):
+    with db.tx() as c:
+        c.execute("DELETE FROM trip_activities WHERE id=?", (aid,))
+    return {"ok": True}
+
+
+@router.post("/activities/reorder")
+def reorder_activities(payload: dict):
+    order = payload.get("order", [])
+    with db.tx() as c:
+        for i, aid in enumerate(order):
+            c.execute("UPDATE trip_activities SET sort_order=? WHERE id=?", (i, aid))
+    return {"ok": True, "count": len(order)}
+
+
+# ── 사진 ──────────────────────────────
+@router.post("/{tid}/photos")
+async def upload_photos(tid: int, files: list[UploadFile] = File(...),
+                        activity_id: int | None = None):
+    """여행 사진 업로드 — config.FILES_DIR/trips/<tid>/ 에 저장(NAS 설정 자동 추종) + 썸네일."""
+    _ensure_cities_seeded()
+    if not db.query_one("SELECT id FROM trips WHERE id=?", (tid,)):
+        raise HTTPException(404, "여행을 찾을 수 없습니다")
+    saved = []
+    for uf in files:
+        data = await uf.read()
+        fname = uf.filename or "photo.jpg"
+        meta = utils.save_upload("trips", fname, data, str(tid))
+        thumb_rel = None
+        try:
+            thumb = utils.make_thumb(data, 480)
+            if thumb:
+                base = fname.rsplit(".", 1)[0]
+                tmeta = utils.save_upload("trips", f"{base}_thumb.jpg", thumb, str(tid))
+                thumb_rel = tmeta["rel_path"]
+        except Exception:  # noqa: BLE001 — 썸네일 실패는 원본 저장만이라도 성공 처리
+            thumb_rel = None
+        with db.tx() as c:
+            cur = c.execute(
+                "INSERT INTO trip_photos(trip_id, activity_id, rel_path, thumb_path, mime, bytes, "
+                "sha256, caption, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                (tid, activity_id, meta["rel_path"], thumb_rel, meta["mime"], meta["bytes"],
+                 meta["sha256"], None, utils.now_iso()))
+            pid = cur.lastrowid
+        saved.append({"id": pid, "rel_path": meta["rel_path"], "thumb_path": thumb_rel,
+                      "mime": meta["mime"], "bytes": meta["bytes"]})
+    return {"photos": saved}
+
+
+@router.get("/photos/{pid}")
+def serve_photo(pid: int, thumb: bool = False):
+    row = db.query_one("SELECT rel_path, thumb_path, mime FROM trip_photos WHERE id=?", (pid,))
+    if not row:
+        raise HTTPException(404, "사진을 찾을 수 없습니다")
+    rel = (row["thumb_path"] if thumb and row["thumb_path"] else row["rel_path"])
+    try:
+        return utils.file_response(rel, row["mime"])
+    except FileNotFoundError:
+        raise HTTPException(404, "파일이 없습니다")
+
+
+@router.delete("/photos/{pid}")
+def delete_photo(pid: int):
+    row = db.query_one("SELECT rel_path, thumb_path FROM trip_photos WHERE id=?", (pid,))
+    if not row:
+        raise HTTPException(404, "사진을 찾을 수 없습니다")
+    with db.tx() as c:
+        c.execute("DELETE FROM trip_photos WHERE id=?", (pid,))
+    for rel in (row["rel_path"], row["thumb_path"]):
+        if rel:
+            utils.delete_file(rel)
+    return {"ok": True}
+
+
+@router.patch("/photos/{pid}")
+def update_photo(pid: int, payload: dict):
+    """사진 캡션·연결 일정·순서·촬영일 수정."""
+    row = db.query_one("SELECT id FROM trip_photos WHERE id=?", (pid,))
+    if not row:
+        raise HTTPException(404, "사진을 찾을 수 없습니다")
+    sets, params = [], []
+    for f in ("caption", "taken_at", "sort_order", "activity_id"):
+        if f in payload:
+            sets.append(f"{f} = ?"); params.append(payload[f])
+    if sets:
+        params.append(pid)
+        with db.tx() as c:
+            c.execute(f"UPDATE trip_photos SET {', '.join(sets)} WHERE id = ?", tuple(params))
+    return {"ok": True}
