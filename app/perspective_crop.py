@@ -1,18 +1,22 @@
 # -*- coding: utf-8 -*-
 """
-책 사진 원근 자르기 (PhotoScape X '원근 자르기' 자동화)
+책 사진 원근 자르기 (DocAligner AI 모서리 검출 + OpenCV 원근 보정)
 - 파일 선택 창에서 사진을 고르면 책 표지 4귀퉁이를 자동 검출해
   사다리꼴을 펴서 저장합니다.
+- 모서리 검출: DocAligner(AI·ONNX) 우선 — 정확함. 미설치/실패 시 내장 OpenCV 검출로 폴백.
+- 원근 보정: OpenCV(warpPerspective).
 - 기본: 선택한 파일 폴더 아래 "보정" 폴더를 만들어 결과를 저장합니다.
 - --same-dir 옵션: 원본과 같은 폴더에 "파일명_보정.jpg" / "파일명_검출.jpg" 로 저장합니다.
 
 실행: python perspective_crop.py [--same-dir]
-필요: pip install opencv-python numpy
+필요: pip install opencv-python numpy docaligner-docsaid onnxruntime
+※ DocAligner 첫 사용 시 AI 모델을 자동 다운로드합니다(인터넷 필요, 이후 캐시).
 """
 
 import os
 import glob
 import sys
+import threading
 
 import cv2
 import numpy as np
@@ -58,8 +62,8 @@ def isect(lx, ly):
     return (a1 * y + b1, y)
 
 
-def find_book_corners(img):
-    """책(밝은 표지)의 4귀퉁이를 원본 해상도 좌표로 반환. 실패 시 None."""
+def _opencv_find_corners(img):
+    """(OpenCV 폴백) 책(밝은 표지)의 4귀퉁이를 원본 해상도 좌표로 반환. 실패 시 None."""
     H, W = img.shape[:2]
     s = 1200 / W
     small = cv2.resize(img, (1200, int(H * s)))
@@ -107,15 +111,85 @@ def find_book_corners(img):
     return np.array([TL, TR, BR, BL], np.float32) / s  # 원본 해상도 좌표로 환산
 
 
+# ---------- DocAligner AI 모서리 검출 (우선) ----------
+
+_aligner = None
+_aligner_lock = threading.Lock()
+_aligner_unavailable = False   # 한 번 실패하면 재시도하지 않음(onnxruntime 미설치 등)
+
+
+def _get_aligner():
+    """DocAligner 싱글턴(지연 로드). 사용 불가면 None → OpenCV 폴백.
+
+    첫 호출 시 모델을 로드한다(모델 파일이 없으면 Google Drive에서 자동 다운로드 —
+    인터넷 필요, 이후 캐시됨). 프로세스당 1회만 로드하고 재사용한다.
+    """
+    global _aligner, _aligner_unavailable
+    if _aligner is not None or _aligner_unavailable:
+        return _aligner
+    with _aligner_lock:
+        if _aligner is not None or _aligner_unavailable:
+            return _aligner
+        try:
+            from docaligner import DocAligner
+            _aligner = DocAligner()   # 기본: heatmap · fastvit_sa24 · CPU
+        except Exception:
+            _aligner_unavailable = True
+            _aligner = None
+        return _aligner
+
+
+def _validate_corners(corners, image_shape):
+    """DocAligner 출력(TL, TR, BR, BL)을 검증·클립한다. 이상하면 ValueError.
+
+    DocAligner 노트북(book_perspective_crop.ipynb)과 동일한 검증 로직.
+    """
+    points = np.asarray(corners, dtype=np.float32)
+    if points.shape != (4, 2) or not np.isfinite(points).all():
+        raise ValueError("유효한 모서리 4개를 검출하지 못했습니다.")
+    height, width = image_shape[:2]
+    # 이미지 범위 밖으로 크게 벗어난 예측은 (나쁜 크롭 저장 대신) 거부한다.
+    tolerance = 0.02 * max(width, height)
+    if (np.any(points[:, 0] < -tolerance) or np.any(points[:, 0] > width - 1 + tolerance)
+            or np.any(points[:, 1] < -tolerance) or np.any(points[:, 1] > height - 1 + tolerance)):
+        raise ValueError("검출된 모서리가 이미지 범위를 벗어났습니다.")
+    points[:, 0] = np.clip(points[:, 0], 0, width - 1)
+    points[:, 1] = np.clip(points[:, 1], 0, height - 1)
+    if not cv2.isContourConvex(points):
+        raise ValueError("검출 영역이 정상적인 사각형이 아닙니다.")
+    if cv2.contourArea(points) < 0.01 * width * height:
+        raise ValueError("검출 영역이 지나치게 작습니다.")
+    return points
+
+
+def find_book_corners(img):
+    """책 모서리 4개(TL, TR, BR, BL)를 원본 해상도 좌표로 반환. 실패 시 None.
+
+    DocAligner(AI) 검출을 우선하고, 미설치/실패 시 내장 OpenCV 검출로 폴백한다.
+    """
+    aligner = _get_aligner()
+    if aligner is not None:
+        try:
+            return _validate_corners(aligner(img), img.shape)
+        except Exception:
+            pass   # AI 검출 실패 → OpenCV 폴백
+    return _opencv_find_corners(img)
+
+
 def warp_book(img, quad):
-    """4귀퉁이 사다리꼴을 직사각형으로 펴기."""
+    """4귀퉁이 사다리꼴을 직사각형으로 펴기 (DocAligner 노트북과 동일한 원근 보정)."""
+    quad = np.asarray(quad, dtype=np.float32)
     tl, tr, br, bl = quad
-    w = int(max(np.linalg.norm(tr - tl), np.linalg.norm(br - bl)))
-    h = int(max(np.linalg.norm(bl - tl), np.linalg.norm(br - tr)))
-    M = cv2.getPerspectiveTransform(
-        quad.astype(np.float32),
-        np.array([[0, 0], [w, 0], [w, h], [0, h]], np.float32))
-    return cv2.warpPerspective(img, M, (w, h), flags=cv2.INTER_CUBIC)
+    width = max(round(np.linalg.norm(tr - tl)), round(np.linalg.norm(br - bl)))
+    height = max(round(np.linalg.norm(bl - tl)), round(np.linalg.norm(br - tr)))
+    if width < 2 or height < 2:
+        raise ValueError("원근 보정 결과의 크기가 너무 작습니다.")
+    destination = np.array(
+        [[0, 0], [width - 1, 0], [width - 1, height - 1], [0, height - 1]],
+        dtype=np.float32)
+    M = cv2.getPerspectiveTransform(quad, destination)
+    return cv2.warpPerspective(img, M, (width, height), flags=cv2.INTER_CUBIC,
+                               borderMode=cv2.BORDER_REPLICATE)
 
 
 # ---------- 메인 처리 ----------

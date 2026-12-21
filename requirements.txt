@@ -23,12 +23,21 @@ cryptography                  # 자체 서명 HTTPS 인증서 자동 생성(pyth
 
 # ── 아이 일기 '서버 자동 원근 크롭' · 앨범 영상 프레임 추출 ─────────────────────
 # 크롭 소스는 프로젝트에 내장되어 있다(app/perspective_crop.py — git 포함).
-# 아래 둘만 설치하면 업로드 시 원근 보정 + 앨범 내보내기의 영상 프레임 추출이 동작한다.
-# (미설치 시: 원근 보정 skipped, 앨범에서 영상 건너뜀 — 포털 정상 동작)
-# (버전은 환경에 맞게 pip이 자동 선택)
-# 미설치 시에는 원본 이미지만 저장되고 포털은 정상 동작한다.
-opencv-python
+# 모서리 검출은 DocAligner(AI·ONNX), 원근 보정·자르기는 OpenCV가 수행한다.
+# - opencv-python, numpy    : 원근 보정(반드시 필요)
+# - docaligner-docsaid      : DocAligner AI 모델 — 책/문서 모서리 4개 검출(정확도 높음)
+# - onnxruntime             : DocAligner 추론 백엔드(CPU). 미설치면 DocAligner 사용 불가
+# ※ DocAligner는 첫 사용 시 AI 모델을 자동 다운로드한다(인터넷 필요, 이후 캐시되어 빠름).
+# ※ docaligner/onnxruntime 미설치 시: 내장 OpenCV 검출로 자동 폴백(동작하나 정확도 낮음).
+#    둘 다 없으면 크롭 없이 원본만 저장 — 포털은 정상 동작.
+# ※ [Windows 전용] DocAligner AI 검출은 turbojpeg DLL을 추가로 필요로 한다 — 설치법은 SETUP.md §10.1 참고.
+#    DLL이 없으면 DocAligner import가 실패해 자동으로 OpenCV 검출로 폴백된다(포털 정상 동작).
+# ※ opencv는 4.x로 고정: DocAligner의 의존성(capybara)가 >=4.12를 요구하고, 5.x는 이 앱에서 미검증이라 <5 고정.
+#    (numpy<2.3은 opencv 4.12 제약으로 자동 적용됩니다 — 별도 고정 불필요)
+opencv-python>=4.12,<5
 numpy
+docaligner-docsaid
+onnxruntime
 
 # ── 선택: 영어 자료(따라 읽기) OCR / TTS ─────────────────────
 # OCR(책 사진 → 영어 텍스트)은 **별도 파일**로 설치합니다(GPU/CPU 중 하나만):

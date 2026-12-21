@@ -198,17 +198,36 @@ MyFamilyPortal/    # 저장소 루트(python serve.py)
 
 아이 일기의 **그림 사진 자동 원근 보정** 기능입니다. 크롭 소스는 **프로젝트에 포함되어 있어(git) 별도 clone이 필요 없습니다.**
 
-### 10.1 필요한 것 — opencv 한 줄
-크롭은 `opencv-python`이 있을 때만 동작합니다. **없어도 포털은 정상 동작**(원본만 저장)합니다.
+### 10.1 필요한 것 — AI 모서리 검출(DocAligner) + OpenCV
+크롭은 두 단계로 동작합니다: **모서리 4개 검출 = DocAligner(AI·ONNX)** → **원근 보정·자르기 = OpenCV**.
+둘 다 `requirements.txt`에 포함되어 있어 `pip install -r requirements.txt` 로 함께 설치됩니다.
+- `opencv-python`(`>=4.12,<5` 고정 — 아래 주석 참고), `numpy` — 원근 보정(반드시 필요)
+- `docaligner-docsaid`, `onnxruntime` — AI 모서리 검출(정확도 높음)
+
+개별 설치도 가능합니다:
 ```bash
 conda activate myfamilyportal
-pip install opencv-python numpy
+pip install "opencv-python>=4.12,<5" numpy docaligner-docsaid onnxruntime
 ```
-(`requirements.txt`에도 포함되어 있어 `pip install -r requirements.txt` 로 함께 설치됩니다.)
+
+> **opencv를 4.x로 고정하는 이유**: DocAligner의 의존성(capybara)이 `opencv>=4.12`를 요구하는데 **5.x는 이 앱에서 미검증**이라 requirements에서 `<5`로 고정합니다. (numpy<2.3은 opencv 4.12 제약으로 자동 적용됩니다.)
+
+**[Windows] DocAligner AI 검출에 turbojpeg DLL 필요**
+
+DocAligner의 의존성 사슬(capybara → PyTurboJPEG)은 Windows에서 import 시 **turbojpeg DLL**을 필요로 합니다.
+1. 공식 **libjpeg-turbo** 릴리스(github.com/libjpeg-turbo/libjpeg-turbo)에서 **Windows 64비트 바이너리**를 내려받습니다.
+2. 안의 `turbojpeg.dll`을 `C:\libjpeg-turbo64\bin\turbojpeg.dll` 로 복사합니다 (PyTurboJPEG의 Windows 기본 탐색 경로).
+3. 설치 후 **서버를 재시작**합니다.
+
+- **DLL이 없으면**: DocAligner import가 실패해 **자동으로 OpenCV 검출로 폴백**합니다(포털은 정상 동작, 정확도만 낮음).
+
+- **DocAligner는 첫 사용 시 AI 모델을 자동 다운로드합니다**(인터넷 필요 · 1회만, 이후 캐시되어 빠름). 따라서 첫 사진 업로드만 조금 느릴 수 있습니다.
+- `docaligner-docsaid`/`onnxruntime` 이 없으면 **내장 OpenCV 검출로 자동 폴백**합니다(동작하지만 정확도는 낮음). 둘 다 없으면 크롭 없이 원본만 저장됩니다 — 어느 경우든 포털은 정상 동작합니다.
 
 ### 10.2 동작 확인
 ```bash
-python -c "import cv2; print('cv2', cv2.__version__)"
+python -c "import cv2, numpy; print('cv2', cv2.__version__, '| numpy', numpy.__version__)"
+python -c "import docaligner, onnxruntime; print('DocAligner AI 준비됨')"   # 실패하면 OpenCV 검출로 폴백 — Windows면 turbojpeg DLL 부재인 경우 많음(§10.1)
 ```
 아이 일기에서 사진을 올리면 **업로드 시 서버가 자동으로 원근 보정**해 `cropped` 이미지를 저장합니다.
 보정 여부는 업로드 응답의 `crop_status`가 `ok`(보정됨) / `original_only`(원본만)로 확인할 수 있습니다.
