@@ -140,17 +140,39 @@ def apply() -> dict:
     """저장소 설정 반영 — NAS면 config 오버라이드를 <NAS>/files 로, 아니면 로컬로. DB·시크릿은 항상 로컬.
 
     시작업(main)과 저장소 설정 변경 시 호출. NAS에 접속 못 하면 **로컬로 폴백**(앱은 정상 동작).
+    쓰기 실패 시 자격증명으로 `net use` 접속을 **재확립하고 재시도**한다 — 재부팅 후(persistent:no로
+    세션 접속이 사라진 경우)에도 자동 복구되기 위함.
     """
     cfg = get_config()
     if not (cfg["enabled"] and cfg["path"]):
         config._set_storage_override(None, None)
         return {"active": False, "root": "", "error": None}
     root = Path(cfg["path"])
-    try:
+
+    def _probe():
         root.mkdir(parents=True, exist_ok=True)
         t = root / "_portal_write_test.tmp"
         t.write_text("ok", encoding="utf-8")
         t.unlink()
+
+    err = None
+    try:
+        _probe()
+    except Exception as e:  # noqa: BLE001
+        err = e
+        creds = _load_creds()
+        if creds.get("user"):   # 접속 재확립(자격증명 있을 때만) 후 재시도
+            connect(str(root), str(creds.get("user", "")), str(creds.get("password", "")))
+            try:
+                _probe()
+                err = None
+            except Exception as e2:  # noqa: BLE001
+                err = e2
+    if err is not None:
+        config._set_storage_override(None, None)
+        return {"active": False, "root": str(root),
+                "error": f"{type(err).__name__}: {str(err)[:140]} — NAS 접속 확인(서버 켜짐·공유 폴더·자격증명)"}
+    try:
         files = root / "files"
         files.mkdir(parents=True, exist_ok=True)
         for sub in config.FILES_SUBDIRS:
@@ -161,7 +183,7 @@ def apply() -> dict:
     except Exception as e:  # noqa: BLE001
         config._set_storage_override(None, None)
         return {"active": False, "root": str(root),
-                "error": f"{type(e).__name__}: {str(e)[:140]} — NAS 접속 확인(서버 켜짐·공유 폴더·자격증명)"}
+                "error": f"{type(e).__name__}: {str(e)[:140]} — NAS 폴더 생성 실패"}
 
 
 # ── 기존 파일 이전(로컬 data/files → <NAS>/files) ─────────────────────────
