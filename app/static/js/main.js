@@ -11,12 +11,13 @@ import { viewBoard } from "./board.js";
 import { viewNotes } from "./notes.js";
 import { viewSearch } from "./search.js";
 import { viewAlbum } from "./album.js";
+import { viewTrips } from "./trips.js";
 import { viewSettings } from "./settings.js";
 
 const TABS = [
   ["home", "홈"], ["calendar", "캘린더"], ["kid", "아이 일기"], ["parents", "부모 일기"],
   ["progress", "성장"], ["english", "영어"], ["board", "게시판"], ["notes", "노트"],
-  ["search", "검색"], ["album", "앨범"], ["settings", "⚙️"],
+  ["search", "검색"], ["album", "앨범"], ["trips", "여행"], ["settings", "⚙️"],
 ];
 
 function renderTabs() {
@@ -30,7 +31,7 @@ function renderTabs() {
   }
 }
 
-const ROUTES = { home: viewHome, calendar: viewCalendar, kid: viewKid, parents: viewParents, progress: viewProgress, english: viewEnglish, board: viewBoard, notes: viewNotes, search: viewSearch, album: viewAlbum, settings: viewSettings };
+const ROUTES = { home: viewHome, calendar: viewCalendar, kid: viewKid, parents: viewParents, progress: viewProgress, english: viewEnglish, board: viewBoard, notes: viewNotes, search: viewSearch, album: viewAlbum, trips: viewTrips, settings: viewSettings };
 async function route() {
   renderTabs();
   const key = (location.hash.slice(1) || new URLSearchParams(location.search).get("view") || "home").split("?")[0];

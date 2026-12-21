@@ -152,6 +152,19 @@
 
   .blind{filter:blur(6px);user-select:none;transition:filter .15s}
   .blind:hover{filter:blur(3px)}
+  /* ── 여행(모듈 12) — 카드·타임라인·지도·사진 ── */
+  .tp-card{cursor:pointer;transition:transform .12s,box-shadow .12s}
+  .tp-card:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(93,64,55,.10)}
+  .tp-filter.tp-on{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .tp-map-holder svg{border-radius:14px}
+  .tp-day{border-left:3px solid var(--accent-soft);padding:2px 0 2px 12px;margin-bottom:14px}
+  .tp-day-h{display:flex;align-items:baseline;gap:8px;margin-bottom:4px}
+  .tp-act{padding:5px 0;border-bottom:1px dashed var(--line)}
+  .tp-act:last-child{border-bottom:0}
+  .tp-time{font-size:12px;color:var(--sub);min-width:74px;font-weight:600}
+  .tp-photo{position:relative}
+  .tp-photo img{cursor:zoom-in}
+  @media(max-width:600px){.tp-time{min-width:0}.tp-day{padding-left:8px}}
 </style>
 </head>
 <body>
@@ -163,6 +176,6 @@
 
 <div class="ambient" id="ambient"><img id="ambientImg" alt="" /><div class="dday" id="ambientDday"></div></div>
 
-<script type="module" src="/static/js/main.js?v=129"></script>
+<script type="module" src="/static/js/main.js?v=130"></script>
 </body>
 </html>
