@@ -39,6 +39,11 @@ numpy
 docaligner-docsaid
 onnxruntime
 
+# ── 여행 모듈(12) xlsx 임포트 ─────────────────────
+# 여행 기록 xlsx 임포트(app/trip_xlsx_import.py — 국내: 시트=여행 / 해외: 파일=여행)에 필요.
+# 미설치 시 임포트 기능만 사용 불가(포털·여행 데이터는 정상 동작) — 이 모듈은 필요할 때만 import된다.
+openpyxl
+
 # ── 선택: 영어 자료(따라 읽기) OCR / TTS ─────────────────────
 # OCR(책 사진 → 영어 텍스트)은 **별도 파일**로 설치합니다(GPU/CPU 중 하나만):
 #   CPU:  pip install -r requirements-ocr-cpu.txt

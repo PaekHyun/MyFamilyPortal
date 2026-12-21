@@ -1,0 +1,379 @@
+# -*- coding: utf-8 -*-
+"""모듈 12 — 여행 xlsx 임포트 (국내: 시트=여행 / 해외: 파일=여행).
+
+설계: docs/Module12-여행.md §5, §11(확인 1·3·7). 자유 텍스트 그리드는 **최선 파싱**(임포트는 보조, 수동 보정이 주).
+- 국내 `P:/여행 일정표.xlsx`: 시트 1개 = 여행 1건. 시트명에 연도·날짜범위·목적지(예 "2024. 1.1 ~1.5제주여행").
+  그리드 = 날짜 헤더행(『1월 1일』·『2025. 05. 02』·datetime) × 시간열(HH:MM) × 활동 셀(장소+링크+요금 자유 텍스트).
+  시트마다 헤더 행 위치가 다름(요일·날짜·날씨·기온 행이 껴 있음) →_programmatic_ 탐지.
+- 해외 `P:/파리여행일정_2019-190718_일정추가-1.xlsx`: 파일 1개 = 여행 1건. 『일정』시트 = 그리드, 연도는 파일명(2019).
+  『비용』·『준비물』·『가는 방법들 모음』시트는 기본 모듈에선 건너뜀(§7 A~E는 기본 완성 후).
+등록은 멱등: source='xlsx' + (title, start_date) 중복 시 건너뜀(force=True면 기존 xlsx 여행 삭제 후 재생성).
+"""
+from __future__ import annotations
+
+import json
+import re
+from datetime import date as _date, datetime as _dt, time as _time, timedelta
+from pathlib import Path
+
+import openpyxl
+
+from . import db, utils
+from .modules.trips import _CITY_SEED
+
+_URL_RE = re.compile(r"https?://\S+")
+
+# 도시별 base 이름(접미어 제거) — 시트명에서 목적지 매칭용. (canonical, base)
+def _city_base(name: str) -> str:
+    b = re.sub(r"(특별자치시|특별자치도|광역시|특별시)$", "", name)
+    b = re.sub(r"[시군구]$", "", b)
+    return b
+
+_CITY_BASE_MAP = [(name, _city_base(name)) for (name, _r, _la, _lo, _t) in _CITY_SEED]
+
+
+def _clean(v) -> str:
+    if v is None:
+        return ""
+    s = str(v).replace("_x000D_", " ").replace("\r", " ")
+    return s.strip()
+
+
+def _is_date(v, year: int | None = None):
+    """셀 → date. 『M월 D일』은 연도 없으면 sheet 연도 사용. 시간 셀·Excel 아티팩트는 None."""
+    if v is None:
+        return None
+    if isinstance(v, _dt):
+        if v.date().year <= 1900:
+            return None                      # 1900-01-01 기준 시간 셀
+        return v.date()
+    if isinstance(v, _date):
+        return v
+    if isinstance(v, _time):
+        return None
+    s = _clean(v)
+    m = re.match(r"^(\d{1,2})월\s*(\d{1,2})일", s)
+    if m:
+        if not year:
+            return None
+        try:
+            return _date(year, int(m.group(1)), int(m.group(2)))
+        except ValueError:
+            return None
+    m = re.match(r"^(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})", s)
+    if m:
+        try:
+            return _date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        except ValueError:
+            return None
+    m = re.match(r"^(\d{4})-(\d{1,2})-(\d{1,2})", s)
+    if m:
+        try:
+            return _date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        except ValueError:
+            return None
+    # 『M. D』/『M.D』(+요일접미 선택) — 예: "5. 31", "2. 9 월", "4. 3 금" → 시트 연도 사용
+    if year:
+        m = re.match(r"^(\d{1,2})\.\s*(\d{1,2})(?:\s*[월화수목금토일])?\s*$", s)
+        if m:
+            try:
+                return _date(year, int(m.group(1)), int(m.group(2)))
+            except ValueError:
+                pass
+        # 연도 오타/추가 앞자리(예: "20205. 6. 5") → 월·일만 취하고 + 시트 연도
+        m = re.match(r"^\d{3,}\.\s*(\d{1,2})\.\s*(\d{1,2})(?:\s*[월화수목금토일])?\s*$", s)
+        if m:
+            try:
+                return _date(year, int(m.group(1)), int(m.group(2)))
+            except ValueError:
+                pass
+    return None
+
+
+def _is_time(v):
+    """셀 → 'HH:MM'. 시간 셀이 아니면 None(Excel 영시간 1900-01-01 00:00도 None)."""
+    if v is None:
+        return None
+    if isinstance(v, _time):
+        return v.strftime("%H:%M")
+    if isinstance(v, _dt):
+        if v.date().year <= 1900:            # Excel 시간 셀(1900-01-01 기준)
+            return None if (v.hour, v.minute) == (0, 0) else v.strftime("%H:%M")
+        return None if (v.hour, v.minute) == (0, 0) else v.strftime("%H:%M")
+    s = _clean(v)
+    m = re.match(r"^(\d{1,2}):(\d{2})(?::\d{2})?$", s)
+    if m:
+        h, mi = int(m.group(1)), int(m.group(2))
+        if h <= 23 and mi <= 59:
+            return f"{h:02d}:{mi:02d}"
+    return None
+
+
+def _classify(text: str) -> str:
+    """활동 셀 텍스트 → 카테고리(숙박>이동>식당>관광). 최선 추정, 수동 보정 전제."""
+    t = text
+    if re.search(r"숙소|호텔|체크인|체크아웃|민박|펜션|모텔|게스트하우스|호스텔|숙박|호텔 도착", t):
+        return "stay"
+    if re.search(r"기차|KTX|SRT|버스|비행기|항공|공항|역\b|출발|도착|렌터카|렌카|탑승|하차| ferry|배$", t):
+        return "transit"
+    if re.search(r"식당|식사|맛집|조식|점심|저녁|간식|카페|cafe|레스토랑|분식|고깃집|먹|빵|디저트", t):
+        return "food"
+    return "sight"
+
+
+def _title_detail(raw) -> tuple[str, str | None, str | None]:
+    """셀 값 → (title, detail, place_link). 줄바꿈 기준 첫 줄=title, 나머지=detail."""
+    lines = [l.strip() for l in str(raw).split("\n") if l.strip() and l.strip() != "_x000D_"]
+    if not lines:
+        return "", None, None
+    full = "\n".join(lines)
+    title = lines[0][:90]
+    detail = "\n".join(lines[1:]) if len(lines) > 1 else None
+    m = _URL_RE.search(full)
+    return title, detail, (m.group(0) if m else None)
+
+
+def _detect_grid(rows, year: int | None):
+    """그리드 탐지 → {hdr_ri, col_to_date, time_col}. 실패 시 None.
+    - 날짜 헤더행: 날짜로 해석되는 셀이 가장 많은 행(>=2).
+    - 시간열: 헤더 아래에서 시간 셀이 가장 많은 열(첫 날짜열 왼쪽 우선)."""
+    best_n, best = 0, None
+    for ri, row in enumerate(rows):
+        ctd = {}
+        for ci, v in enumerate(row):
+            d = _is_date(v, year)
+            if d:
+                ctd[ci] = d
+        if len(ctd) > best_n:
+            best_n, best = len(ctd), (ri, ctd)
+    if best is None or best_n < 2:
+        return None
+    hdr_ri, col_to_date = best
+    date_cols = sorted(col_to_date)
+
+    def time_count(ci):
+        return sum(1 for row in rows[hdr_ri + 1:] if ci < len(row) and _is_time(row[ci]))
+
+    time_col, best_tc = None, 0
+    for ci in range(0, date_cols[0] + 1):        # 시간열은 첫 날짜열 이하(보통 왼쪽)
+        c = time_count(ci)
+        if c > best_tc:
+            best_tc, time_col = c, ci
+    if best_tc == 0:                              # 폴백: 전체 열
+        width = max((len(r) for r in rows), default=0)
+        for ci in range(width):
+            c = time_count(ci)
+            if c > best_tc:
+                best_tc, time_col = c, ci
+    return {"hdr_ri": hdr_ri, "col_to_date": col_to_date, "time_col": time_col if best_tc else None}
+
+
+def _extract_activities(rows, grid) -> list[dict]:
+    col_to_date, time_col, hdr_ri = grid["col_to_date"], grid["time_col"], grid["hdr_ri"]
+    date_cols = sorted(col_to_date)
+    day_idx = {ci: i + 1 for i, ci in enumerate(date_cols)}
+    acts, order = [], 0
+    for ri in range(hdr_ri + 1, len(rows)):
+        row = rows[ri]
+        ts = _is_time(row[time_col]) if (time_col is not None and time_col < len(row)) else None
+        for ci in date_cols:
+            if ci >= len(row):
+                continue
+            raw = row[ci]
+            if raw is None or _clean(raw) == "":
+                continue
+            title, detail, link = _title_detail(raw)
+            if not title:
+                continue
+            order += 1
+            acts.append({
+                "day_index": day_idx[ci], "date": col_to_date[ci].isoformat(),
+                "time_slot": ts, "category": _classify(title + " " + (detail or "")),
+                "title": title, "detail": detail, "place_link": link, "sort_order": order,
+            })
+    return acts
+
+
+def _match_cities(text: str) -> list[str]:
+    found = []
+    for canon, base in _CITY_BASE_MAP:
+        if base and len(base) >= 2 and base in text:
+            found.append(canon)
+    # 긴 base 우선(예: '서귀포'가 '서귀'보다 구체적), 중복 제거
+    seen, out = set(), []
+    for c in sorted(found, key=len, reverse=True):
+        if c not in seen:
+            seen.add(c); out.append(c)
+    return out
+
+
+def _parse_sheet_meta(name: str) -> dict:
+    """시트명 → {year, start, end, cities, title}."""
+    info = {"year": None, "start": None, "end": None, "cities": [], "explicit": False,
+            "title": re.sub(r"\s+", " ", name).strip()}
+    s = name
+    m = re.search(r"(20\d{2})", s)
+    if m:
+        info["year"] = int(m.group(1))
+    # 날짜범위: "1.1 ~1.5" / "10. 2 ~ 10.11" / "4. 30 ~ 5.4" / "07. 29 ~ 08.06"
+    m = re.search(r"(\d{1,2})\.\s*(\d{1,2})\s*~\s*(?:(\d{1,2})\.\s*)?(\d{1,2})", s)
+    if m and info["year"]:
+        y, sm, sd = info["year"], int(m.group(1)), int(m.group(2))
+        em = int(m.group(3)) if m.group(3) else sm
+        ed = int(m.group(4))
+        try:
+            info["start"] = _date(y, sm, sd)
+            info["end"] = _date(y, em, ed)
+            info["explicit"] = True
+        except ValueError:
+            pass
+    # 연도+월만(날 없음): "2025년 2월" / "2025. 05. 전주군산"
+    if info["start"] is None and info["year"]:
+        m = re.search(r"20\d{2}\s*년?\s*(\d{1,2})\s*월", s)
+        if not m:
+            m = re.search(r"20\d{2}\.\s*(\d{1,2})\.\s*(?=[가-힣]|$)", s)
+        if m:
+            try:
+                info["start"] = _date(info["year"], int(m.group(1)), 1)
+            except ValueError:
+                pass
+    info["cities"] = _match_cities(s)
+    return info
+
+
+def _register_trip(trip: dict, force: bool = False) -> tuple[str, int | None]:
+    """trip dict → DB 등록. ('created'/'skipped'/'replaced', trip_id). 멱등: source='xlsx'+title+start."""
+    title, start = trip["title"], trip["start"]
+    if not title or not start:
+        return ("skipped", None)
+    ex = db.query_one("SELECT id FROM trips WHERE source='xlsx' AND title=? AND start_date=?",
+                      (title, start.isoformat()))
+    if ex:
+        if not force:
+            return ("skipped", ex["id"])
+        with db.tx() as c:                       # force: 기존 여행 삭제(사진 파일은 trips.delete_trip과 동일 정책)
+            c.execute("DELETE FROM trips WHERE id=?", (ex["id"],))
+    cities = trip.get("cities") or []
+    members = trip.get("members") or []
+    with db.tx() as c:
+        cur = c.execute(
+            "INSERT INTO trips(title, start_date, end_date, trip_type, regions, cities, transport, "
+            "lodging, total_cost, members, notes, source, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (title, start.isoformat(), (trip.get("end") or start).isoformat(),
+             trip.get("trip_type", "domestic"), trip.get("regions"),
+             json.dumps(cities, ensure_ascii=False), trip.get("transport"),
+             trip.get("lodging"), trip.get("total_cost"),
+             json.dumps(members, ensure_ascii=False), trip.get("notes"),
+             "xlsx", utils.now_iso()))
+        tid = cur.lastrowid
+        for a in trip.get("activities", []):
+            c.execute(
+                "INSERT INTO trip_activities(trip_id, day_index, date, time_slot, category, title, "
+                "detail, place_link, price, sort_order, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (tid, a.get("day_index"), a.get("date"), a.get("time_slot"), a.get("category", "etc"),
+                 a["title"], a.get("detail"), a.get("place_link"), a.get("price"),
+                 a.get("sort_order", 0), utils.now_iso()))
+    return ("created", tid)
+
+
+def _regions_from_cities(cities: list[str]) -> str | None:
+    reg = {}
+    for (name, rname, _la, _lo, _t) in _CITY_SEED:
+        if name in cities:
+            reg[rname] = reg.get(rname, 0) + 1
+    return ",".join(reg) if reg else None
+
+
+# ── 국내: 시트 = 여행 ──────────────────────────────
+def parse_domestic(path: str | Path) -> list[dict]:
+    wb = openpyxl.load_workbook(str(path), data_only=True)
+    trips = []
+    for ws in wb.worksheets:
+        meta = _parse_sheet_meta(ws.title)
+        year = meta["year"]
+        rows = [r for r in ws.iter_rows(values_only=True)]
+        grid = _detect_grid(rows, year)
+        acts = _extract_activities(rows, grid) if grid else []
+        # 날짜: 시트명 명시적 범위(일 포함) 우선 → 그리드 → 연월.
+        # 그리드 연도가 시트명과 다르면 그리드가 오래된 템플릿 날짜 → 시트명 신뢰 + 활동 날짜를 그 격차만큼 이동.
+        grid_ds = sorted(grid["col_to_date"].values()) if (grid and grid["col_to_date"]) else []
+        stale_shift = 0
+        if meta.get("explicit") and meta["start"]:
+            start, end = meta["start"], (meta["end"] or meta["start"])
+            if grid_ds and start.year != grid_ds[0].year:
+                stale_shift = (start - grid_ds[0]).days
+        elif grid_ds:
+            start, end = grid_ds[0], grid_ds[-1]
+        elif meta["start"]:
+            start, end = meta["start"], (meta["end"] or meta["start"])
+        else:
+            start = _date(year, 1, 1) if year else None
+            end = start
+        if stale_shift:
+            for a in acts:
+                if a.get("date"):
+                    a["date"] = (_date.fromisoformat(a["date"]) + timedelta(days=stale_shift)).isoformat()
+        cities = meta["cities"]
+        trips.append({
+            "title": meta["title"], "start": start, "end": end, "trip_type": "domestic",
+            "regions": _regions_from_cities(cities), "cities": cities,
+            "members": [], "notes": f"출처: {Path(path).name} · 시트 '{ws.title}'",
+            "activities": acts,
+        })
+    wb.close()
+    return trips
+
+
+# ── 해외: 파일 = 여행 1건 (파리) ──────────────────────────────
+def parse_overseas(path: str | Path, title: str = "파리 여행") -> dict:
+    path = Path(path)
+    wb = openpyxl.load_workbook(str(path), data_only=True)
+    m = re.search(r"(20\d{2})", path.name)
+    year = int(m.group(1)) if m else None
+    # 『일정』시트(첫 시트) 그리드
+    ws = wb.worksheets[0]
+    rows = [r for r in ws.iter_rows(values_only=True)]
+    grid = _detect_grid(rows, year)
+    acts = _extract_activities(rows, grid) if grid else []
+    start = end = None
+    if grid and grid["col_to_date"]:
+        ds = sorted(grid["col_to_date"].values())
+        start, end = ds[0], ds[-1]
+    wb.close()
+    cities = ["파리"]
+    return {
+        "title": title, "start": start or (_date(year, 7, 1) if year else None), "end": end,
+        "trip_type": "overseas", "regions": "해외", "cities": cities,
+        "members": [], "notes": f"출처: {path.name}", "activities": acts,
+    }
+
+
+def import_file(path: str | Path, trip_type: str = "auto", force: bool = False) -> dict:
+    """xlsx 파일 임포트 → 등록. trip_type: 'domestic'/'overseas'/'auto'(파일명·시트로 추정). 요약 반환."""
+    path = Path(path)
+    db.migrate()
+    if trip_type == "auto":
+        trip_type = "overseas" if ("파리" in path.name or "overseas" in path.name.lower()) else "domestic"
+    if trip_type == "overseas":
+        trips = [parse_overseas(path)]
+    else:
+        trips = parse_domestic(path)
+    summary = {"file": path.name, "trip_type": trip_type, "created": 0, "skipped": 0,
+               "total_activities": 0, "trips": []}
+    for t in trips:
+        status, tid = _register_trip(t, force=force)
+        if status == "created":
+            summary["created"] += 1
+            summary["total_activities"] += len(t.get("activities", []))
+        elif status == "skipped":
+            summary["skipped"] += 1
+        summary["trips"].append({"title": t["title"], "start": str(t["start"]), "end": str(t["end"]),
+                                  "status": status, "id": tid, "activities": len(t.get("activities", [])),
+                                  "cities": t.get("cities", [])})
+    return summary
+
+
+if __name__ == "__main__":
+    import json as _json, sys
+    for p in sys.argv[1:]:
+        print(_json.dumps(import_file(p), ensure_ascii=False, indent=2, default=str))
