@@ -11,7 +11,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, HTTPException
 
-from .. import config, db, gcal, llm, ocr
+from .. import config, db, gcal, llm, ocr, storage
 
 router = APIRouter(prefix="/api/v1/settings", tags=["settings"])
 
@@ -304,7 +304,8 @@ def get_settings():
     """설정 조회(비밀값은 제외 — 키는 존재 여부만). 프론트 공용."""
     _db_llm_eng = db.query_one("SELECT value FROM settings WHERE key='english_llm_engine'")
     _db_llm_eng = ((_db_llm_eng["value"] if _db_llm_eng else "") or "").strip().lower()
-    return {"sync_minutes": sync_minutes(), "board_authors": board_authors(),
+    return {"nas": storage.status(),
+            "sync_minutes": sync_minutes(), "board_authors": board_authors(),
             "pa_line_height": pa_line_height(), "bd_line_height": bd_line_height(),
             "en_line_height": en_line_height(), "en_ko_line_height": en_ko_line_height(),
             "en_ko_font_size": en_ko_font_size(),
@@ -572,7 +573,7 @@ def _is_secret(key: str) -> bool:
 @router.get("/export")
 def export_settings():
     """설정을 JSON으로 내보낸다 — 다른 PC 이관용. 비밀값(API 키)은 제외."""
-    bool_keys = {"en_wrap_pages", "english_speaking_enabled", "kid_crop_default"}
+    bool_keys = {"en_wrap_pages", "english_speaking_enabled", "kid_crop_default", "nas_enabled"}
     json_keys = {"board_authors", "pic_level_prompts"}
     out: dict = {}
     for r in db.query("SELECT key, value FROM settings ORDER BY key"):
@@ -607,6 +608,9 @@ def import_settings(payload: dict):
             continue
         if _is_secret(k):
             failed.append({"key": k, "error": "비밀값(API 키)은 제외됩니다 — 설정 화면에서 입력하거나 secrets 파일 복사"})
+            continue
+        if k.startswith("nas_"):
+            failed.append({"key": k, "error": "NAS 저장소 설정은 [저장소] 탭에서 따로 설정·연동하세요(자격증명은 data/secrets/nas.json)"})
             continue
         try:
             update_settings({k: v})
@@ -753,3 +757,53 @@ def test_azure(payload: dict):
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "reason": "network",
                 "detail": f"{type(e).__name__}: {str(e)[:120]} — 서버의 네트워크/DNS 확인"}
+
+
+# ── NAS 저장소(첨부 파일만 — DB·시크릿·인증서는 항상 로컬) ──────────────────────
+@router.get("/nas/status")
+def nas_status():
+    """저장소 상태 — 활성 여부·경로·기존 파일 이전 진행률."""
+    return storage.status()
+
+
+@router.post("/nas/test")
+def nas_test(payload: dict):
+    """NAS 주소·자격증명 연결 테스트(쓰기/읽기). **저장하지 않는다.** password 빈칸 = 저장된 비밀번호 사용."""
+    path = str(payload.get("path") or "").strip()
+    creds = storage._load_creds()
+    user = str(payload.get("user") if payload.get("user") is not None else creds.get("user", ""))
+    pw = payload.get("password")
+    password = str(pw) if (pw is not None and str(pw) != "") else str(creds.get("password", ""))
+    return storage.test_connection(path, user, password)
+
+
+@router.post("/nas/enable")
+def nas_enable(payload: dict):
+    """NAS 저장소 켜기 — 주소·자격증명 저장 → 접속 확인 → 기존 파일 이전(백그라운드 복사) 시작.
+
+    password 빈칸/미입력 = 저장된 비밀번호 유지. 이전이 끝나면 파일 저장 위치가 <NAS>/files 로 자동 전환된다.
+    """
+    path = str(payload.get("path") or "").strip()
+    if not path:
+        raise HTTPException(400, "NAS 주소를 입력하세요 — UNC(공유 폴더) 또는 매핑 드라이브 경로")
+    creds = storage._load_creds()
+    user = str(payload.get("user") if payload.get("user") is not None else creds.get("user", ""))
+    pw = payload.get("password")
+    password = str(pw) if (pw is not None and str(pw) != "") else str(creds.get("password", ""))
+    storage._save_creds(user, password)          # 자격증명은 secrets/nas.json(비밀값) — DB·내보내기 제외
+    storage._set("nas_path", path)
+    t = storage.test_connection(path, user, password)
+    if not t.get("ok"):
+        raise HTTPException(400, f"NAS 접속 실패 — {t.get('detail', '원인 미상')}")
+    storage._set("nas_enabled", "1")
+    storage.start_migration()                     # 백그라운드 복사 — 완료·검증되면 자동 전환
+    return {"ok": True, "test": t, "status": storage.status()}
+
+
+@router.post("/nas/disable")
+def nas_disable():
+    """NAS 저장소 끄기 — 새 파일은 로컬 data/files 로 다시 저장. NAS에 남아 있는 파일은 그대로 둔다."""
+    storage._set("nas_enabled", "0")
+    res = storage.apply()
+    return {"ok": True, "apply": res, "status": storage.status(),
+            "note": "이제 새 파일은 로컬에 저장됩니다. NAS 사용 중 올라간 파일은 NAS에 남아 있어요."}

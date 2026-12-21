@@ -11,13 +11,52 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 DATA_DIR = ROOT / "data"
-FILES_DIR = DATA_DIR / "files"          # 첨부 파일(그림·음성·문서) — 경로만 DB
-EXPORTS_DIR = DATA_DIR / "exports"      # 앨범 PDF 등 산출물(재생성 가능)
-SECRETS_DIR = DATA_DIR / "secrets"       # 실제 비밀값(구글 설정·토큰) — git 제외
+_LOCAL_FILES = DATA_DIR / "files"        # 첨부 파일 기본(로컬) — NAS 저장소로 전환 가능(storage.apply)
+_LOCAL_EXPORTS = DATA_DIR / "exports"    # 내보내기 기본(로컬) — 실질 PDF는 files/exports/ 아래(Album·성장)
+SECRETS_DIR = DATA_DIR / "secrets"       # 실제 비밀값(구글 설정·토큰·NAS 자격증명) — git 제외
 CERTS_DIR = DATA_DIR / "certs"           # 자체 서명 TLS 인증서 — git 제외
 
 DB_PATH = DATA_DIR / "portal.db"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+# ── NAS 저장소(첨부 파일만) — DB·시크릿·인증서는 항상 로컬 ──────────────────
+# storage.apply()가 _storage_override를 켜고 끈다(인메모리 캐시 — config.FILES_DIR 접근마다 DB 쿼리 없음).
+# FILES_DIR/EXPORTS_DIR는 모듈 __getattr__(PEP 562)로 동적 해석 → 호출부는 `config.FILES_DIR` 그대로 유지.
+_storage_override: dict = {"files": None, "exports": None}
+
+
+def _set_storage_override(files=None, exports=None) -> None:
+    """저장소 오버라이드 설정/해제(None=로컬) — storage.apply()만 호출한다."""
+    _storage_override["files"] = Path(files) if files else None
+    _storage_override["exports"] = Path(exports) if exports else None
+
+
+def files_dir() -> Path:
+    """첨부 파일 루트 — NAS 저장소가 켜져 있으면 <NAS>/files, 아니면 로컬 data/files."""
+    return _storage_override["files"] or _LOCAL_FILES
+
+
+def exports_dir() -> Path:
+    """내보내기 루트(EXPORTS_DIR 호환) — 실질 PDF는 files/exports/ 아래라 보통 로컬 기본값."""
+    return _storage_override["exports"] or _LOCAL_EXPORTS
+
+
+def local_files_dir() -> Path:
+    """로컬 원본 data/files — NAS 이전(migration)의 복사 '원본'(전환 후에도 로컬 경로를 가리킨다)."""
+    return _LOCAL_FILES
+
+
+def local_exports_dir() -> Path:
+    return _LOCAL_EXPORTS
+
+
+def __getattr__(name: str):
+    # PEP 562 — 외부에서 config.FILES_DIR / config.EXPORTS_DIR 로 접근할 때 동적 해석(호출 시점).
+    if name == "FILES_DIR":
+        return files_dir()
+    if name == "EXPORTS_DIR":
+        return exports_dir()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 # 서버 (LAN 전용 — 외부 노출 안 함, roadmap §3)
 HOST = os.environ.get("PORTAL_HOST", "127.0.0.1")
@@ -32,6 +71,7 @@ BASE_URL = os.environ.get("PORTAL_BASE_URL", f"{_SCHEME}://{HOST}:{PORT}")
 
 # 사용자가 직접 키를 채우는 JSON 파일. **data/secrets 한 곳만** 본다(2026-12-16 통일 — 루트 secrets/는 더 이상 읽지 않음).
 KEYS_FILE = SECRETS_DIR / "_cred_key.json"
+NAS_SECRETS_FILE = SECRETS_DIR / "nas.json"   # NAS 로그인 자격증명 {user,password} — 비밀값(git 제외·내보내기 제외)
 
 
 def load_keys() -> dict:
@@ -68,7 +108,10 @@ FILES_SUBDIRS = [
 
 
 def ensure_dirs() -> None:
-    for d in (DATA_DIR, FILES_DIR, EXPORTS_DIR, SECRETS_DIR, CERTS_DIR):
+    # 로컬 기본 디렉터리만 매번 보장(저렴). NAS 디렉터리는 storage.apply()/migration이 1회 생성한다 —
+    # db.connect()가 작업마다 ensure_dirs를 불러 NAS에서 매번 mkdir(SMB 왕복) 되는 일을 막는다.
+    for d in (DATA_DIR, _LOCAL_FILES, _LOCAL_EXPORTS, SECRETS_DIR, CERTS_DIR):
         d.mkdir(parents=True, exist_ok=True)
     for sub in FILES_SUBDIRS:
-        (FILES_DIR / sub).mkdir(parents=True, exist_ok=True)
+        (_LOCAL_FILES / sub).mkdir(parents=True, exist_ok=True)
+    (_LOCAL_FILES / "exports").mkdir(parents=True, exist_ok=True)

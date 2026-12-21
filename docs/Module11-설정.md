@@ -8,7 +8,7 @@
 - 아직 정의되지 않은 모듈은 **"준비 중"** 자리만 둔다(추후 확장).
 
 ## 2. 탭 구성
-`일반 · 캘린더 · 아이 일기 · 부모 일기 · 진도 · 영어 · 게시판 · 노트`
+`일반 · 캘린더 · 아이 일기 · 부모 일기 · 진도 · 영어 · 게시판 · 노트 · 저장소`
 
 ## 3. 항목
 | 탭 | 항목 | 값 | 비고 |
@@ -56,6 +56,7 @@
 - `sync_minutes` → `data/secrets/google_calendar.json`(기존 캘린더 설정과 공유)
 - 그 외(`board_authors`, `pa_line_height`, `bd_line_height`, **영어 LLM/STT/발음 엔진 선택**) → `settings` 테이블(key-value)
 - **API 키 자체**는 `data/secrets/_cred_key.json`(git 제외)에만 저장. `settings`엔 **엔진·폴백 순서**만 기록.
+- **NAS 저장소**(2026-12-21): `nas_enabled`/`nas_path` → `settings` 테이블, 자격증명(`user`/`password`) → `data/secrets/nas.json`(git 제외·내보내기 제외). 첨부 파일을 NAS에 저장 — 상세 §11.
 
 ## 6. 프론트
 - 파일: `app/static/js/settings.js` — `viewSettings()` (공통 유틸 `loadCfg()`, `lhOf()`는 `app/static/js/core.js`)
@@ -105,3 +106,15 @@
 - **삭제 보호**: 기록이 있는 과목은 서버 409 → 프론트가 메시지 그대로 표시.
 - **성장 평가 LLM (2026-12-18)**: 성장 서브탭의 **🤖 성장 평가 LLM 카드** — 1·2·3순위 순차 폴백(`llm_eval_*`, 영어 학습 LLM과 동일 체계: 순위별 엔진·API 키·모델·base_url + 🧪 테스트 + 💾 저장). 순위별 엔진 `none` = 공통 LLM 폴백. JSON 내보내기는 키 제외(엔진·모델·base_url은 포함).
 - 관련 명세: [Module5-성장.md](Module5-성장.md).
+
+## 11. NAS 저장소 (2026-12-21)
+
+- **목적**: 사진·영상·음성 등 용량 큰 **첨부 파일만** NAS에 바로 저장. **DB(`portal.db`)·시크릿·인증서는 항상 로컬** 유지(SQLite를 공유 폴더에 올리면 동시 쓰기에서 손상될 수 있음).
+- **저장소 탭** (`_setTab === "storage"`): NAS 주소 · 사용자 이름 · 비밀번호 입력 + 🧪 연결 테스트 + 💾 NAS에 저장 사용 + (활성 시) 🔙 로컬로 돌아가기.
+- **주소**: UNC 공유 폴더(`\\NAS\public\MyBabyPortal`) 또는 Windows 매핑 드라이브(`Z:\MyBabyPortal`). UNC는 서버 프로세스가 **`net use`** 로 공유 접속을 확립(자격증명은 그 세션용).
+- **자격증명**: `data/secrets/nas.json` (`{user,password}`) — **비밀값(git 제외 · JSON 내보내기 제외)**. `nas_enabled`/`nas_path`는 `settings` 테이블.
+- **기존 파일 이전**: [💾 NAS에 저장 사용] → 접속 확인 → **로컬 `data/files` → `<NAS>/files` 백그라운드 복사**(진행률 폴링) → 복사+크기 검증+재정합 후 **자동 전환**(`storage.apply()`). 전환 전까지 앱은 로컬을 그대로 써서 깨지는 구간이 없고, **로컬 원본은 백업으로 보존**.
+- **런타임 전환**: `config.FILES_DIR`/`EXPORTS_DIR`를 모듈 `__getattr__`(PEP 562)로 동적 해석 — `storage.apply()`가 인메모리 오버라이드를 켜고 끄므로 **호출부(~15곳) 수정 불필요**. 시작업에 `main.py`가 `apply()` 호출(NAS 접속 불가 시 **로컬 폴백**).
+- **API**: `GET /settings/nas/status` · `POST /settings/nas/test`(저장 안 함) · `POST /settings/nas/enable`(저장+접속+이전) · `POST /settings/nas/disable`(로컬 복귀).
+- **주의**: NAS 사용 중 올라간 파일은 로컬 복귀 시 **NAS에 남는다**. `net use` 접속은 **Windows 세션 단위** — 서버를 서비스/다른 세션으로 돌리면 그 세션의 매핑 드라이브·자격증명을 써야 한다.
+- **검증**(2026-12-21): 단위 7건(동적 경로 · abs_path 가드 · 복사 멱등 · 연결 · UNC 추출 · apply/migrate/disable · 폴백) + API 라운드트립(실제 파일 1,414개 전체 migration·전환·복귀) + 브라우저(저장소 탭 폼 렌더).

@@ -8,7 +8,7 @@
 
 ## 1. 한눈에 보기
 - **프레임워크 최소화**: FastAPI + SQLite + 바닐라 JS SPA (프론트 빌드 단계 없음)
-- **데이터 위치**: 텍스트·메타 = `data/portal.db`(SQLite), 첨부 = `data/files/`, 재생성 산출물 = `data/exports/`
+- **데이터 위치**: 텍스트·메타 = `data/portal.db`(SQLite), 첨부 = `data/files/`, 재생성 산출물 = `data/exports/` — **첨부 파일은 설정 → 저장소에서 NAS 직접 저장으로 전환 가능**(2026-12-21, DB·시크릿·인증서는 로컬 유지)
 - **비밀값**: `data/secrets/` (예: `google_calendar.json`, `google_token.json`, `_cred_key.json`) — git 제외
 - **디자인**: Paperlogy 폰트 + 따뜻한 파스텔 테마
 

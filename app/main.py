@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, config, db
+from . import __version__, config, db, storage
 from .favicon import router as favicon_router
 from .modules import album, board, calendar, diary_kid, diary_parents, english, home, notes, progress, search, settings
 
@@ -24,6 +24,14 @@ app = FastAPI(title="MyBabyPortal", version=__version__)
 
 # DB 초기화(멱등)
 db.migrate()
+
+# NAS 저장소 반영(첨부 파일만 — DB·시크릿·인증서는 로컬). 켜져 있고 접속 가능하면 <NAS>/files로,
+# 접속 불가하면 로컬로 폴백한다(앱은 항상 정상 동작). 설정 변경 시에는 저장소 탭 엔드포인트가 apply()한다.
+_storage_state = storage.apply()
+if _storage_state.get("active"):
+    print(f"[storage] NAS 저장소 활성: {_storage_state.get('files')}")
+elif _storage_state.get("error"):
+    print(f"[storage] NAS 접속 실패 → 로컬 저장: {_storage_state.get('error')}")
 
 # 모듈 라우터
 for r in (home, calendar, diary_kid, diary_parents, progress, english, board, notes, search, album, settings):

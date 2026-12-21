@@ -4,7 +4,7 @@ import { $, api, post, del, el, esc, lhOf, today, view } from "./core.js";
 let _setTab = "general";
 const SET_MODULES = [
   ["general", "일반"], ["calendar", "캘린더"], ["kid", "아이 일기"], ["parents", "부모 일기"],
-  ["progress", "성장"], ["english", "영어"], ["board", "게시판"], ["notes", "노트"],
+  ["progress", "성장"], ["english", "영어"], ["board", "게시판"], ["notes", "노트"], ["storage", "저장소"],
 ];
 // 이모지 모음 — 클릭하면 아래 입력창에 넣어요(입력창에서는 복사·붙여넣기도 가능)
 const EMOJI_PALETTE = ("👨 👩 🧑 👶 👦 👧 🧒 👪 🤱 👴 👵 🦸 🧚 🎀 🐶 🐱 🐰 🦊 🐻 🐼 🐨 🦁 🐷 🐮 🐸 🐵 " +
@@ -22,6 +22,7 @@ async function _putSettings(obj) {
   return api("/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) });
 }
 export async function viewSettings() {
+  if (window._nasPoll) { clearInterval(window._nasPoll); window._nasPoll = null; }
   const v = view();
   const st = await api("/settings");
   v.innerHTML = `
@@ -535,6 +536,94 @@ export async function viewSettings() {
         $("#pgLlmMsg").textContent = "저장했습니다.";
         setTimeout(() => { const m = $("#pgLlmMsg"); if (m) m.textContent = ""; }, 2500);
       } catch (e) { $("#pgLlmMsg").textContent = "저장 실패: " + (e.message || e); }
+    };
+  } else if (_setTab === "storage") {
+    // NAS 저장소(첨부 파일만) — DB·시크릿은 로컬. 기존 파일 이전은 백그라운드 복사 + 진행률 폴링.
+    const nas = st.nas || {};
+    const renderMig = (m) => {
+      const box = document.getElementById("nasMigBox");
+      if (!box) return;
+      if (m && m.running) {
+        box.innerHTML = `<div class="muted">기존 파일 이전 중… <b>${m.percent || 0}%</b> (${m.done || 0}/${m.total || 0} 파일) — ${esc(m.phase || "복사")}</div>
+          <div style="background:var(--line);border-radius:6px;height:10px;margin-top:6px;overflow:hidden"><div style="background:var(--ok);height:10px;border-radius:6px;width:${m.percent || 0}%"></div></div>`;
+      } else if (m && m.phase === "완료") {
+        box.innerHTML = `<div class="muted" style="color:var(--ok)">✅ 이전 완료 — 복사 ${m.copied || 0}·스킵 ${m.skipped || 0} 파일. 새 파일부터 NAS에 저장됩니다.</div>`;
+      } else if (m && (m.phase === "실패" || m.phase === "전환 실패")) {
+        box.innerHTML = `<div class="muted" style="color:var(--warn)">❌ 이전 실패: ${esc(m.error || "")} — 앱은 로컬 저장을 계속합니다.</div>`;
+      } else { box.innerHTML = ""; }
+    };
+    const pollNas = () => {
+      if (window._nasPoll) clearInterval(window._nasPoll);
+      window._nasPoll = setInterval(async () => {
+        try {
+          const s = await api("/settings/nas/status");
+          renderMig(s.migration);
+          if (s.migration && !s.migration.running) {
+            clearInterval(window._nasPoll); window._nasPoll = null;
+            const msg = document.getElementById("nasMsg");
+            if (msg) msg.textContent = s.migration.phase === "완료"
+              ? "NAS 저장소를 사용하게 했어요. 이제 새 파일이 NAS에 저장됩니다."
+              : "이전 실패 — 주소·자격증명을 확인하세요.";
+            setTimeout(() => viewSettings(), 900);
+          }
+        } catch (e) { if (window._nasPoll) { clearInterval(window._nasPoll); window._nasPoll = null; } }
+      }, 1200);
+    };
+    body.innerHTML = `<div class="card"><h3>🗄️ 저장소 — 첨부 파일 저장 위치 (로컬 ↔ NAS)</h3>
+      <div class="muted">사진·영상·음성 등 <b>첨부 파일</b>만 NAS에 저장해요. <b>데이터베이스(portal.db)·시크릿·인증서는 항상 로컬</b>(data/)에 둡니다 — DB를 공유 폴더에 올리면 동시 쓰기에서 손상될 수 있어서예요.</div>
+      <div class="row" style="margin-top:10px"><span class="muted" style="width:120px">현재 저장 위치</span>
+        <b>${nas.active ? "NAS — " + esc(nas.path || "") : "로컬 (data/files)"}</b></div>
+      <div id="nasMigBox" style="margin-top:8px"></div>
+      <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
+      <h3 style="font-size:15px;margin:0">NAS 연결</h3>
+      <div class="row" style="margin-top:8px"><span class="muted" style="width:110px">NAS 주소</span>
+        <input id="nasPath" class="grow" placeholder="NAS 공유 폴더 주소 또는 매핑 드라이브 경로" value="${esc(nas.path || "")}" /></div>
+      <div class="row" style="margin-top:6px"><span class="muted" style="width:110px">사용자 이름</span>
+        <input id="nasUser" class="grow" placeholder="NAS 로그인 사용자 (필요한 경우)" value="${esc(nas.user || "")}" autocomplete="off" /></div>
+      <div class="row" style="margin-top:6px"><span class="muted" style="width:110px">비밀번호</span>
+        <input id="nasPass" type="password" class="grow" placeholder="${nas.has_password ? "저장됨 — 변경할 때만 입력" : "NAS 로그인 비밀번호 (필요한 경우)"}" autocomplete="new-password" /></div>
+      <div class="row" style="margin-top:12px">
+        <button class="ghost" id="nasTest">🧪 연결 테스트</button>
+        <button class="primary" id="nasEnable">💾 NAS에 저장 사용</button>
+        ${nas.active ? `<button class="ghost" id="nasDisable">🔙 로컬로 돌아가기</button>` : ""}
+      </div>
+      <div id="nasMsg" class="muted" style="margin-top:8px"></div>
+      <div class="muted" style="margin-top:10px">· 주소는 UNC 공유 폴더(서버 이름 + 공유 폴더)나 Windows에 매핑한 드라이브 문자 모두 사용할 수 있어요.<br>· 자격증명은 <b>data/secrets/nas.json</b>(비밀값, git 제외)에 저장되고 설정 JSON 내보내기에는 <b>포함되지 않아요</b>.<br>· [💾 NAS에 저장 사용]을 누르면 기존 파일을 NAS로 복사합니다(위 진행률 표시). 복사가 끝나면 <b>새 파일부터</b> NAS에 저장되고, 로컬 원본은 백업으로 그대로 남아요.<br>· 서버를 다시 켤 때 NAS에 접속 못 하면 자동으로 로컬 저장으로 폴백해요.</div></div>`;
+    renderMig(nas.migration);
+    if (nas.migration && nas.migration.running) pollNas();
+    document.getElementById("nasTest").onclick = async () => {
+      const msg = document.getElementById("nasMsg");
+      msg.textContent = "⏳ 연결 테스트 중…(최대 20초)";
+      try {
+        const r = await api("/settings/nas/test", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: document.getElementById("nasPath").value.trim(),
+            user: document.getElementById("nasUser").value.trim(),
+            password: document.getElementById("nasPass").value }) });
+        msg.textContent = (r.ok ? "✅ " : "❌ ") + (r.detail || "") + (r.ms ? " — " + r.ms + "ms" : "");
+      } catch (e) { msg.textContent = "❌ 테스트 실패: " + (e.message || e); }
+    };
+    document.getElementById("nasEnable").onclick = async () => {
+      const msg = document.getElementById("nasMsg");
+      const path = document.getElementById("nasPath").value.trim();
+      if (!path) { msg.textContent = "NAS 주소를 입력하세요."; return; }
+      msg.textContent = "⏳ NAS 접속 확인 중…";
+      try {
+        const r = await api("/settings/nas/enable", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path, user: document.getElementById("nasUser").value.trim(),
+            password: document.getElementById("nasPass").value }) });
+        msg.textContent = "✅ 접속 확인 — 기존 파일 이전을 시작했어요.";
+        renderMig(r.status && r.status.migration);
+        pollNas();
+      } catch (e) { msg.textContent = "❌ " + (e.message || e); }
+    };
+    const dis = document.getElementById("nasDisable");
+    if (dis) dis.onclick = async () => {
+      if (!confirm("NAS 저장소를 끄고 로컬 저스로 돌아갈까요? NAS 사용 중 올라간 파일은 NAS에 남아 있어요.")) return;
+      try {
+        const r = await api("/settings/nas/disable", { method: "POST" });
+        alert(r.note || "로컬 저장으로 전환했어요.");
+        viewSettings();
+      } catch (e) { const m = document.getElementById("nasMsg"); if (m) m.textContent = "❌ " + (e.message || e); }
     };
   } else {
     body.innerHTML = `<div class="card"><div class="muted">준비 중입니다. 추후 수정 예정.</div></div>`;
