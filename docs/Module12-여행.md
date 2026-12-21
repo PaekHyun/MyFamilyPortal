@@ -218,7 +218,7 @@ GET    /api/v1/trips/{id}/export     # PDF 내보내기(모듈 10 재사용, 선
 
 - **단계 1 — 토대 (✅ 완료 2026-12-21)**: DB 스키마(`trips`/`trip_activities`/`trip_photos`/`trip_cities`) + trips CRUD API + 사진(`config.FILES_DIR/trips/` 저장 → NAS 설정 자동 추종) + 통계/지도/다가올여행/홈위젯 데이터 API + 도시 레지스트리 시드. 검증 18건 통과(임시 DB E2E).
 - **단계 2 — xlsx 임포트 (✅ 완료 2026-12-21)**: `app/trip_xlsx_import.py` — 국내(시트=여행 15건)·해외(파리·파일=여행 1건, 일정 시트) 최선 파싱. 날짜 헤더행·시간열 자동 탐지(M.D·『M월 D일』·YYYY.MM.DD·요일접미·연도 오타 처리), 시트명에서 도시·날짜범위 추출, 멱등 등록(`source='xlsx'`, 재임포트 중복 스킵). 검증: 여행 16건·활동 1,059개(임시 DB E2E). 전주여행 시트는 오래된 템플릿 날짜(2025.05)가 남아 있어 시트명(2026.06) 신뢰 + 활동 날짜 보정. 파리의 비용·준비물·가는방법 시트는 기본 완성 후(§7 A~E).
-- **단계 3 — 방문 도시 지도**: `drawmap_southkorea/skorea-municipalities-2018-geo.json`(시·군·구 경계 GeoJSON) + `draw_map.py` 시·도 그룹핑 로직 재사용 → 경량 SVG/TopoJSON 전처리 + 방문 횟수별 색상 + 도시 핀. 참고 인포그래픽 형식.
+- **단계 3 — 방문 도시 지도 (진행 중 2026-12-21 — 지도 에셋 생성)**: `drawmap_southkorea/skorea-municipalities-2018-geo.json` + `draw_map.py` 시·도 그룹핑 재사용(광역시→도시 단위, 도→시·군 단위·울릉군 제외) → `app/trip_map.py`(순수 Python·shapely/matplotlib 미도입)가 경량 SVG `app/assets/korea-municipalities.svg`(feature별 `<path data-unit>`·Douglas-Peucker 단순화·중위도 코사인 보정 투영·약 149KB·160 단위) + 핀 앵커 `app/assets/korea-map-units.json` 생성. 브라우저 렌더 + 방문 횟수별 색칠 검증(제주 분홍 / 부산·대전·전주 주황 / 경주·군산·충주·단양·천안·속초 노랑). 색칠·핀·서빙 API와 홈 지도는 단계 4~5(프론트엔드).
 - **단계 4 — 프론트엔드(여행 탭)**: 목록/상세/날짜별 일정/사진 UI + **국내·해외 구분**.
 - **단계 5 — 홈 탭**: 기존 6탭(3x2 격자) **아래**에 여행 탭 추가. 가로폭은 날짜(일정) 탭만큼 길게, **탭 내부 3등분**: 왼쪽 다가올 여행 / 가운데 방문도시지도 / 오른쪽 여행 통계.
 - **단계 6 — 엑셀 템플릿**: 앞으로 업로드하기 편한 여행 일정 엑셀 템플릿(xlsx) 생성·제공.
