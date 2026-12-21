@@ -298,6 +298,15 @@ def map_units():
     return Response(content=p.read_bytes(), media_type="application/json; charset=utf-8")
 
 
+@router.get("/template.xlsx")
+def template_xlsx():
+    """여행 일정 엑셀 템플릿 다운로드(단계6) — app/trip_template.py가 생성(임포터 형식 준수)."""
+    from ..trip_template import build_template_bytes
+    data = build_template_bytes()
+    return Response(content=data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": "attachment; filename=travel-template.xlsx"})
+
+
 @router.get("/{tid}")
 def get_trip(tid: int):
     """여행 상세 — 기본정보 + 날짜별 일정(day_index 그룹) + 사진."""

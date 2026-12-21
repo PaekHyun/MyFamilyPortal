@@ -36,6 +36,9 @@ export async function viewTrips() {
   return viewTripList();
 }
 
+// 홈(모듈 1) 위젯에서 여행 상세로 이동 — 해시 전환 전 상세 상태를 심는다.
+export function gotoTrip(tid) { _st.detail = tid; location.hash = "trips"; }
+
 // ── 여행 목록 ──────────────────────────────
 async function viewTripList() {
   const v = view();
@@ -64,6 +67,7 @@ async function viewTripList() {
       <div class="row" style="margin-top:10px">
         ${tabBtn("all", "전체")}${tabBtn("domestic", "국내")}${tabBtn("overseas", "해외")}
         <input class="grow" id="tpQ" placeholder="제목·지역·도시 검색" value="${esc(_st.q)}" style="max-width:280px" />
+        <a href="${API}/trips/template.xlsx" download><button class="ghost" style="margin:0">📥 엑셀 템플릿</button></a>
       </div>
     </div>
     <div class="card" style="margin-bottom:14px">
@@ -98,14 +102,15 @@ async function viewTripList() {
 }
 
 // ── 방문 도시 지도: /map.svg를 가져와 방문 횟수별로 색칠 + 핀(map-units.json 앵커) ─────────────────
-async function renderTripMap(box) {
+// preloaded.mapData: /trips/widget이 이미 담은 {cities, regions} — 있으면 재요청 생략(홈 위젯용).
+export async function renderTripMap(box, preloaded) {
   if (!box) return;
   let svgText, units, mapData;
   try {
     const r = await fetch(API + "/trips/map.svg");
     if (!r.ok) throw new Error(`map.svg HTTP ${r.status}`);
     svgText = await r.text();
-    [units, mapData] = await Promise.all([api("/trips/map-units.json"), api("/trips/map")]);
+    [units, mapData] = await Promise.all([api("/trips/map-units.json"), preloaded?.mapData ? Promise.resolve(preloaded.mapData) : api("/trips/map")]);
   } catch (e) {
     box.innerHTML = `<span style="color:var(--warn)">지도를 불러오지 못했어요: ${esc(e.message || String(e))}</span>`;
     return;
