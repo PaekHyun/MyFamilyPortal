@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import json
 from datetime import date as _date
+from pathlib import Path
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi.responses import Response
 
 from .. import db, utils
 
@@ -272,6 +274,28 @@ def widget():
     # 가운데 지도용: 방문 횟수 있는 도시만(핀), 시·도 집계는 map_data가 제공.
     visited = [c for c in md["cities"] if c["count"] > 0]
     return {"upcoming": up["trips"], "map": {"cities": visited, "regions": md["regions"]}, "stats": st}
+
+
+# ── 방문 도시 지도 에셋(app/trip_map.py 생성 — SVG 지오메트리 + 핀 앵커) ──
+_MAP_ASSETS = Path(__file__).resolve().parent.parent / "assets"
+
+
+@router.get("/map.svg")
+def map_svg():
+    """방문 도시 지도 기본 SVG — feature별 <path data-unit="시·군명">(프론트엔드가 방문 횟수별 색칠)."""
+    p = _MAP_ASSETS / "korea-municipalities.svg"
+    if not p.exists():
+        raise HTTPException(404, "지도 SVG 미빌드 — 실행: python -m app.trip_map")
+    return Response(content=p.read_bytes(), media_type="image/svg+xml")
+
+
+@router.get("/map-units.json")
+def map_units():
+    """지도 단위 핀 앵커 — {unit: {cx, cy}}(SVG 좌표)."""
+    p = _MAP_ASSETS / "korea-map-units.json"
+    if not p.exists():
+        raise HTTPException(404, "지도 단위 미빌드 — 실행: python -m app.trip_map")
+    return Response(content=p.read_bytes(), media_type="application/json; charset=utf-8")
 
 
 @router.get("/{tid}")
