@@ -213,10 +213,8 @@ export async function viewSettings() {
         <select id="setVoice" style="width:160px">
           <option value="female" ${st.en_tts_voice !== "male" ? "selected" : ""}>여자 목소리 (기본)</option>
           <option value="male" ${st.en_tts_voice === "male" ? "selected" : ""}>남자 목소리</option>
-        </select>
-        <span class="muted">기준 속도(mp3 생성)</span>
-        <select id="setTtsRate" style="width:120px">${[1, 1.25, 1.5].map((r) => `<option value="${r}" ${Number(st.en_tts_rate || 1.25) === r ? "selected" : ""}>${r}×</option>`).join("")}</select></div>
-      <div class="muted" style="margin-top:8px">mp3를 만드는 기준 속도입니다. 학습 화면의 <b>1.0×</b>는 <b>TTS 자연속도보다 25% 느린 속도</b>(TTS 기본이 빨라서)이고, 옵션을 올리면 빨라집니다.</div>
+        </select></div>
+      <div class="muted" style="margin-top:8px">학습 화면의 4가지 속도(<b>0.5 / 0.8 / 1.0 / 1.25×</b>)는 각각 <b>mp3 4종으로 네이티브 합성</b>되어 1.0× 속도로 재생됩니다 — 늘림 아티팩트(테이프를 당기듯 늘어짐) 없음(2026-12-22). <b>1.0× = TTS 자연속도보다 25% 느린 속도</b>(TTS 기본이 빨라서), 0.5× = 자연속도의 절반. 목소리 변경·새 페이지 추가 후엔 자료관리의 <b>🔊 TTS 재처리</b>(전체 일괄: <code>python -m app.tts_regen</code>)로 재생성할 수 있습니다.</div>
       <div class="row" style="margin-top:8px"><label class="tag"><input type="checkbox" id="setWrap" style="width:auto" ${Number(st.en_wrap_pages) === 1 ? "checked" : ""}> 권 끝에서 넘기기(마지막→처음 / 처음→마지막)</label></div>
       <div class="muted" style="margin-top:4px">끄면 권의 첫/끝 페이지에서 ◀▶가 비활성(기본)입니다.</div>
       <div class="muted" style="margin-top:4px">서버 TTS(edge-tts)·브라우저 TTS 모두 같은 속도 기준이 적용됩니다.</div>
@@ -395,7 +393,6 @@ export async function viewSettings() {
       pl.en_fb_line_height = parseFloat($("#setEnFbLh").value) || 1.8;
       // TTS + 권 끝 넘기기
       pl.en_tts_voice = $("#setVoice").value;
-      pl.en_tts_rate = parseFloat($("#setTtsRate").value);
       pl.en_wrap_pages = $("#setWrap").checked ? 1 : 0;
       // 그림 보고 말하기 단계 프롬프트(사용 단계 수·역할·단계별·규칙)
       pl.pic_level_count = parseInt($("#setPicCount").value, 10) || 5;

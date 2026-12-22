@@ -171,11 +171,10 @@ async function enPages(st) {
     enLearn();
   };
   $("#enPlayBtn").onclick = async () => {
-    const base = Number(_cfg.en_tts_rate) > 0 ? Number(_cfg.en_tts_rate) : 1.25;  // 기준속도(mp3 생성)
-    const sel = parseFloat($("#enRate").value) || 1;   // 화면 표시 속도(기본 1.0×)
-    // TTS 자연속도가 빨라 → 1.0× = 자연속도의 75%(25% 느림). 다른 옵션도 같은 비율(×0.75) 적용.
-    const eff = sel * 0.75;                             // 체감 속도(TTS 자연속도 대비 배율)
-    const playRate = eff / base;                        // mp3 재생 배속 = 체감/기준(mp3는 기준× 자연)
+    const sel = parseFloat($("#enRate").value) || 1;   // 화면 표시 속도 — 서버가 속도별 mp3를 네이티브 합성해 서빙(2026-12-22)
+    // 브라우저 TTS 폴백용 체감 속도 — 서버 rate 매핑(_tts_rate_for)과 동일 규칙: 1.0×=자연의 75%, 클램프 [-50%,+25%]
+    const ratePct = Math.max(-50, Math.min(25, Math.round((sel * 0.75 - 1) * 100)));
+    const eff = 1 + ratePct / 100;
     const voice = _cfg.en_tts_voice === "male" ? "male" : "female";
     if (ENMODE === "picture") {
       const d = await getPictureDesc(p.id, ENLEVEL);   // 캐시/생성
@@ -183,15 +182,14 @@ async function enPages(st) {
       if (d && box) box.innerHTML = d.text_en ? `<div class="kid-cover" style="font-size:20px;line-height:${lhOf(_cfg.en_line_height)}">${nl2br(d.text_en)}</div>` + (d.text_ko ? `<div class="muted" style="margin-top:4px;font-size:${koFs()}px;line-height:${lhOf(_cfg.en_ko_line_height)}">${nl2br(d.text_ko)}</div>` : "") + `<div class="muted" style="margin-top:4px">${d.cached ? "저장된 설명(캐시)" : "AI가 생성해 저장함"}</div>` : "";
       applyPicMask();
       if (d && d.text_en) {
-        const la = new Audio(`${API}/english/pages/${p.id}/audio-level/${ENLEVEL}?t=${Date.now()}`);
-        la.playbackRate = playRate;
+        // 재생 배속(playbackRate) 없음 — mp3가 속도별 네이티브 합성(타임스트레칭 아티팩트 제거). 변형 합성 실패 시 브라우저 TTS.
+        const la = new Audio(`${API}/english/pages/${p.id}/audio-level/${ENLEVEL}?rate=${sel}&t=${Date.now()}`);
         window._enAudio = la;
-        la.play().catch(() => speakText(d.text_en, eff, voice));  // 단계 mp3 없으면 브라우저 TTS(같은 체감 속도)
+        la.play().catch(() => speakText(d.text_en, eff, voice));
         return;
       }
     }
-    const a = new Audio(`${API}/english/pages/${p.id}/audio`);
-    a.playbackRate = playRate;
+    const a = new Audio(`${API}/english/pages/${p.id}/audio?rate=${sel}&t=${Date.now()}`);
     window._enAudio = a;
     a.play().catch(() => speakText(p.ocr_text || "", eff, voice));
   };

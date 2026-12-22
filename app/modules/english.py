@@ -9,6 +9,7 @@ import asyncio
 import difflib
 import json
 import os
+import uuid
 
 import httpx
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
@@ -319,18 +320,26 @@ def _gen_level(page_id: int, level: int, step: str = "all", force: bool = False)
         cached_flag = True
     else:
         return {"level": level, "ok": False, "reason": "단계 텍스트 없음 — '글자로 읽어주기' 먼저 실행"}
-    # ── 단계별 TTS mp3 생성 — 따라읽기와 동일 기준속도(en_tts_rate). tts step: 기존 mp3 있어도 재합성 ──
+    # ── 단계별 TTS mp3 — 4속도(0.5/0.8/1.0/1.25×) 네이티브 합성(2026-12-22). tts step: 기존 mp3 있어도 재합성 ──
     if step != "text" and txt_en and (step == "tts" or not audio):
         bk = db.query_one("SELECT series_id, kind FROM english_books WHERE id=?", (row["book_id"],))
         sid = (bk["series_id"] if bk else 0) or 0
         meta = utils.save_upload("english", f"p{page_id}_L{level}.mp3", b"",
                                  "그림보고말하기", str(sid), str(row["book_id"] or 0), "tts")
+        voice = _tts_voice_name()
         if _tts_edge_sync(txt_en, str(utils.abs_path(meta["rel_path"])),
-                          voice=_tts_voice_name(), rate=_tts_rate_str()):
+                          voice=voice, rate=_tts_rate_for(1.0)):
+            for sel in TTS_SPEEDS:
+                if sel == 1.0:
+                    continue
+                _tts_variant_sync(txt_en, str(utils.abs_path(_variant_rel(meta["rel_path"], sel))), voice, sel)
+            old = cached["audio_path"] if cached is not None else None
             with db.tx() as c:
                 c.execute("UPDATE english_phrase_cache SET audio_path=? WHERE page_id=? AND level=?",
                           (meta["rel_path"], page_id, level))
             audio = meta["rel_path"]
+            if old and str(old) != meta["rel_path"]:
+                _delete_audio_family(str(old))
         elif force and not audio:
             # force로 텍스트가 새로 만들어졌는데 합성 실패 → 오래된 mp3는 새 텍스트와 불일치 → 비운다
             with db.tx() as c:
@@ -365,24 +374,79 @@ def _tts_voice_name() -> str:
     return "en-US-GuyNeural" if settings.en_tts_voice() == "male" else "en-US-AriaNeural"
 
 
-def _tts_rate_str() -> str:
-    pct = int(round((settings.en_tts_rate() - 1) * 100))
-    return f"{pct:+d}%"
+# ── 속도별 TTS (2026-12-22): 0.5/0.8/1.0/1.25× 4종 mp3를 네이티브 합성 ─────────────
+# 구방식: 빠른 속도(+25%)로 합성 → 재생 시 playbackRate(0.6×) 타임스트레칭 → "테이프 늘림" 아티팩트.
+# 변경: 화면 속도 옵션마다 edge-tts rate로 직접 합성(신경망이 느린 음성을 자연스럽게 재합성) → 1.0×로 재생.
+# 체감 규칙 유지: 1.0× = TTS 자연속도의 75%(25% 느림). rate 클램프 [-50%, +25%] — 자연 발음 유지 범위.
+TTS_SPEEDS = (0.5, 0.8, 1.0, 1.25)   # 학습 화면 속도 옵션 — english.js #enRate와 동일해야 함
+TTS_BASE_SLOW = 0.75                  # 1.0× = 자연속도 75% (기존 규칙 유지)
+TTS_RATE_MIN, TTS_RATE_MAX = -50, 25  # edge-tts rate 클램프(%)
+
+
+def _tts_rate_for(sel: float) -> str:
+    """속도 옵션 → edge-tts rate 문자열. 0.5→-50% / 0.8→-40% / 1.0→-25% / 1.25→-6%."""
+    pct = int(round((sel * TTS_BASE_SLOW - 1) * 100))
+    return f"{max(TTS_RATE_MIN, min(TTS_RATE_MAX, pct)):+d}%"
+
+
+def _variant_rel(rel: str, sel: float) -> str | None:
+    """기본 mp3 상대경로 → 속도 변형 상대경로(같은 폴더, stem+_050/_080/_125). 1.0× → None(기본 파일)."""
+    if abs(sel - 1.0) < 1e-6:
+        return None
+    stem, ext = os.path.splitext(rel)
+    return f"{stem}_{int(round(sel * 100)):03d}{ext}"
+
+
+def _tts_variant_sync(text: str, dest_abs: str, voice: str, sel: float) -> bool:
+    """속도 변형 합성 — 임시 파일 만든 뒤 원자적 교체(os.replace). 동시 요청해도 파일 안전."""
+    os.makedirs(os.path.dirname(dest_abs), exist_ok=True)   # 폴더 없으면(온디맨드 경로) 생성
+    tmp = f"{dest_abs}.tmp{uuid.uuid4().hex[:8]}"
+    ok = _tts_edge_sync(text, tmp, voice=voice, rate=_tts_rate_for(sel))
+    if ok:
+        os.replace(tmp, dest_abs)
+    else:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+    return ok
+
+
+def _delete_audio_family(rel: str):
+    """기본 mp3 + 속도 변형 전체 삭제 — 재합성 시 고아 파일 방지."""
+    for sel in TTS_SPEEDS:
+        try:
+            utils.delete_file(_variant_rel(rel, sel) or rel)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _regen_tts(row, en: str) -> bool:
-    """기존 영어 텍스트로 페이지 TTS mp3 를 다시 만들어 audio_path 에 저장."""
+    """기존 영어 텍스트로 페이지 TTS mp3 를 4속도 재생성.
+
+    1.0× → audio_path 기본 파일, 0.5/0.8/1.25× → _050/_080/_125 변형(같은 폴더).
+    성공 시 구버전 기본+변형을 함께 삭제(고아 방지). 반환: 1.0× 성공 여부.
+    """
     bk = db.query_one("SELECT series_id, kind FROM english_books WHERE id=?", (row["book_id"],))
     k2 = row["kind"] or (bk["kind"] if bk else "read") or "read"
     label = "그림보고말하기" if k2 == "picture" else "따라읽기"
     sid = (bk["series_id"] if bk else 0) or 0
     meta = utils.save_upload("english", f"p{row['id']}.mp3", b"", label, str(sid), str(row["book_id"] or 0), "tts")
     ap = str(utils.abs_path(meta["rel_path"]))
-    if _tts_edge_sync(en, ap, voice=_tts_voice_name(), rate=_tts_rate_str()):
+    voice = _tts_voice_name()
+    ok = _tts_edge_sync(en, ap, voice=voice, rate=_tts_rate_for(1.0))
+    for sel in TTS_SPEEDS:
+        if sel == 1.0:
+            continue
+        vrel = _variant_rel(meta["rel_path"], sel)
+        _tts_variant_sync(en, str(utils.abs_path(vrel)), voice, sel)   # 실패는 _tts_edge_sync가 로그
+    if ok:
+        old = row["audio_path"] if "audio_path" in row.keys() else None
         with db.tx() as c:
             c.execute("UPDATE english_pages SET audio_path=? WHERE id=?", (meta["rel_path"], row["id"]))
-        return True
-    return False
+        if old and str(old) != meta["rel_path"]:
+            _delete_audio_family(str(old))
+    return ok
 
 
 def _process_page(pid: int, kind: str = "read", describe: bool = False, force: bool = False, step: str = "all") -> dict:
@@ -503,28 +567,56 @@ def pic_status(book_id: int):
     return {"status": {str(r["page_id"]): {"text": r["n_text"] or 0, "audio": r["n_audio"] or 0} for r in rows}}
 
 
+def _rate_slot(rate: float) -> float:
+    """?rate= 값 → 지원 속도 중 하나. 그 외 400."""
+    for s in TTS_SPEEDS:
+        if abs(rate - s) < 0.01:
+            return s
+    raise HTTPException(400, "rate는 0.5/0.8/1/1.25 중 하나여야 합니다")
+
+
+def _audio_response(rel: str, text: str, sel: float):
+    """선택 속도의 mp3 서빙 — 변형 파일이 없으면 그때 합성(원자적 교체, 2026-12-22).
+
+    텍스트 없거나 합성 실패 → 404: 프론트는 브라우저 TTS 폴백(speakText)으로 이어간다.
+    """
+    if sel == 1.0:
+        try:
+            return utils.file_response(rel, "audio/mpeg")
+        except FileNotFoundError:
+            raise HTTPException(404, "file missing")
+    vrel = _variant_rel(rel, sel)
+    vabs = str(utils.abs_path(vrel))
+    if not os.path.exists(vabs):
+        t = (text or "").strip()
+        if not t:
+            raise HTTPException(404, "audio not found")
+        if not _tts_variant_sync(t, vabs, _tts_voice_name(), sel):
+            raise HTTPException(404, "synthesis failed")
+    return utils.file_response(vrel, "audio/mpeg")
+
+
 @router.get("/pages/{pid}/audio-level/{level}")
-def get_level_audio(pid: int, level: int):
-    """그림 단계별 TTS mp3 서빙."""
-    row = db.query_one("SELECT audio_path FROM english_phrase_cache WHERE page_id=? AND level=?", (pid, level))
+def get_level_audio(pid: int, level: int, rate: float = 1.0):
+    """그림 단계별 TTS mp3 서빙 — ?rate=0.5|0.8|1|1.25 (속도별 네이티브 합성 변형, 없으면 온디맨드 합성)."""
+    sel = _rate_slot(rate)
+    row = db.query_one("SELECT audio_path, text_en FROM english_phrase_cache WHERE page_id=? AND level=?", (pid, level))
     if not row or not row["audio_path"]:
         raise HTTPException(404, "audio not found")
-    try:
-        return utils.file_response(row["audio_path"], "audio/mpeg")
-    except FileNotFoundError:
-        raise HTTPException(404, "file missing")
+    return _audio_response(row["audio_path"], row["text_en"] or "", sel)
 
 
 @router.get("/pages/{pid}/audio")
 def get_page_audio(pid: int, rate: float = 1.0):
-    """페이지 TTS 음성 서빙. 아직 없으면 404(프론트에서 비활성)."""
-    row = db.query_one("SELECT audio_path FROM english_pages WHERE id=?", (pid,))
+    """페이지 TTS 음성 서빙 — ?rate=0.5|0.8|1|1.25 (속도별 네이티브 합성 변형, 없으면 온디맨드 합성).
+
+    아직 오디오가 없으면 404(프론트에서 비활성/브라우저 TTS 폴백).
+    """
+    sel = _rate_slot(rate)
+    row = db.query_one("SELECT audio_path, ocr_text, text_en FROM english_pages WHERE id=?", (pid,))
     if not row or not row["audio_path"]:
         raise HTTPException(404, "audio not found")
-    try:
-        return utils.file_response(row["audio_path"], "audio/mpeg")
-    except FileNotFoundError:
-        raise HTTPException(404, "file missing")
+    return _audio_response(row["audio_path"], row["ocr_text"] or row["text_en"] or "", sel)
 
 
 @router.get("/pages/{pid}/image")
@@ -563,19 +655,20 @@ def get_page(pid: int):
 
 @router.delete("/pages/{pid}")
 def delete_page(pid: int):
-    """페이지(그림) 삭제 — 이미지·페이지 TTS·단계(1~5) TTS 파일 + DB 행."""
+    """페이지(그림) 삭제 — 이미지·페이지 TTS(4속도 변형 포함)·단계(1~5) TTS 파일 + DB 행."""
     row = db.query_one("SELECT image_path, audio_path FROM english_pages WHERE id=?", (pid,))
     if not row:
         raise HTTPException(404, "page not found")
-    paths = [row["image_path"], row["audio_path"]]
-    for ph in db.query("SELECT audio_path FROM english_phrase_cache WHERE page_id=?", (pid,)):
-        paths.append(ph["audio_path"])
-    for rel in paths:
+    if row["image_path"]:
+        try:
+            utils.delete_file(row["image_path"])
+        except Exception:  # noqa: BLE001
+            pass
+    audio_rels = [row["audio_path"]] + [ph["audio_path"] for ph in
+                    db.query("SELECT audio_path FROM english_phrase_cache WHERE page_id=?", (pid,))]
+    for rel in audio_rels:
         if rel:
-            try:
-                utils.delete_file(rel)
-            except Exception:  # noqa: BLE001
-                pass
+            _delete_audio_family(str(rel))   # 기본 + _050/_080/_125 변형 함께 삭제(고아 방지)
     with db.tx() as c:
         c.execute("DELETE FROM english_phrase_cache WHERE page_id=?", (pid,))
         c.execute("UPDATE english_vocabulary SET page_id=NULL WHERE page_id=?", (pid,))
