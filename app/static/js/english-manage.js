@@ -36,7 +36,7 @@ export async function enManage() {
       <div class="row"><input class="grow" id="enSeries" placeholder="시리즈명 (예: Activity)"><button class="primary" id="enSeriesAdd">시리즈 추가</button></div>
       <div style="margin-top:6px">${series.series.map((s2) => `<span class="tag" style="display:inline-flex;align-items:center;gap:4px">${esc(s2.name)}<button class="ghost" data-rns="${s2.id}" data-rnname="${esc(s2.name)}" title="시리즈 이름 수정" style="padding:0 5px;font-size:11px;line-height:1.5">✏</button></span>`).join("") || "<span class='muted'>없음</span>"}</div></div>
     <div class="card" style="margin-top:12px"><h3>책 (${isPic ? "그림" : "따라 읽기"}) 만들기</h3>
-      <div class="row"><select class="grow" id="enBookSeries">${series.series.map((s2) => `<option value="${s2.id}">${esc(s2.name)}</option>`).join("")}</select>
+      <div class="row"><select class="grow" id="enBookSeries">${series.series.map((s2) => `<option value="${s2.id}"${s2.id === ENMSER ? " selected" : ""}>${esc(s2.name)}</option>`).join("")}</select>
         <input class="grow" id="enBook" placeholder="책 이름 (예: Activity 1)">
         <button class="primary" id="enBookAdd">책 추가</button></div></div>
     <div class="card" style="margin-top:12px" id="enPagesBox"></div>
@@ -46,7 +46,11 @@ export async function enManage() {
   $("#enSeriesAdd").onclick = async () => {
     const n = $("#enSeries").value.trim();
     if (!n) { alert("시리즈 이름을 입력하세요"); return; }
-    try { await post("/english/series", { name: n, kind }); }
+    try {
+      const r = await post("/english/series", { name: n, kind });
+      // 새 시리즈를 작업 시리즈로 선택(책 만들기 폼 + 페이지 카드) — 시리즈 추가 → 책 추가 흐름 연속성
+      if (r && r.id) { ENMSER = r.id; ENMPBOOK = null; }
+    }
     catch (e) { alert(e.message || "시리즈 추가 실패"); return; }
     enManage();
   };
@@ -105,6 +109,8 @@ export async function enManage() {
     if (!srs.some((s2) => s2.id === ENMSER)) ENMSER = bkOf(bks[0].id).series_id;
     const serBooks = bks.filter((x) => x.series_id === ENMSER).slice().sort((a, b) => (a.name || "").localeCompare(b.name || ""));
     if (!serBooks.some((x) => x.id === ENMPBOOK)) ENMPBOOK = serBooks.length ? serBooks[0].id : null;
+    // 책 만들기 카드의 시리즈 셀렉트도 확정된 ENMSER와 동기화(렌더 순서 무관 — 캐스케이드 fallback 후에도 일치)
+    const bsForm = $("#enBookSeries"); if (bsForm && ENMSER != null) bsForm.value = String(ENMSER);
     const bid = ENMPBOOK;
     const ser = srs.find((s2) => s2.id === ENMSER) || null;
     const book = bkOf(bid);
@@ -124,7 +130,7 @@ export async function enManage() {
         <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:44px;height:44px;object-fit:cover;border-radius:6px" onerror="this.style.visibility='hidden'">
         <span>${esc(pg.orig_name || pg.text_en || pg.ocr_text || ("페이지 " + pg.page_no))}</span>
         ${!isPic ? `<span class="muted" style="margin-left:6px">${pg.ocr_text ? esc(pg.ocr_text.slice(0, 40)) : "(텍스트 없음)"}</span>` : ""}</div>`).join("") || "<div class='muted'>페이지 없음</div>"}</div>`;
-    $("#enPSeries").onchange = (ev) => { ENMSER = parseInt(ev.target.value, 10); ENMPBOOK = null; renderBookPages(); };
+    $("#enPSeries").onchange = (ev) => { ENMSER = parseInt(ev.target.value, 10); ENMPBOOK = null; const bs = $("#enBookSeries"); if (bs) bs.value = ev.target.value; renderBookPages(); };
     $("#enPBook").onchange = (ev) => { ENMPBOOK = parseInt(ev.target.value, 10) || null; renderBookPages(); };
     box.querySelectorAll(".thumb").forEach((im) => im.onclick = () => lightbox(im.dataset.src));
     $("#enPAdd").onclick = async () => {
