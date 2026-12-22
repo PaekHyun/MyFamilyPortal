@@ -16,9 +16,27 @@ from . import db
 
 _KOR = re.compile(r"[가-힣]")
 
-# LLM 호출 타임아웃(초) — 로컬 LLM(ollama 등) 추론이 느려도 각 단계가 60초 정도는 확보하도록
+# LLM 호출 타임아웃(초) — 기본값. 설정(설정→영어→AI 응답 대기시간)에서 10~600초로 변경 가능
 LLM_TEXT_TIMEOUT = 60     # 텍스트 호출(번역·설명 등)
 LLM_VISION_TIMEOUT = 60   # 비전 호출(이미지 포함)
+
+
+def _timeouts() -> tuple[int, int]:
+    """(텍스트, 비전) 타임아웃 초 — 설정값 우선, 설정 모듈 오류 시 기본 상수."""
+    try:
+        from .modules import settings as _st   # settings→llm 최상위 상호-import 회피(함수 내부 import)
+        return _st.llm_timeout_text(), _st.llm_timeout_vision()
+    except Exception:  # noqa: BLE001
+        return LLM_TEXT_TIMEOUT, LLM_VISION_TIMEOUT
+
+
+def _lang_guard() -> str:
+    """출력 언어 규칙(한자 방지) — 모든 호출의 시스템 프롬프트 끝에 추가. 설정→영어→AI 출력 언어 규칙."""
+    try:
+        from .modules import settings as _st
+        return (_st.llm_lang_guard() or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def _get(key: str, default: str | None = None) -> str | None:
@@ -157,7 +175,11 @@ def _call_engine(c: dict, system: str, user: str, image_path: str | None = None)
     eng = c["engine"]
     model = c["model"]
     uri = _data_uri(image_path) if image_path else None
-    with httpx.Client(timeout=LLM_VISION_TIMEOUT if uri else LLM_TEXT_TIMEOUT) as cli:
+    t_text, t_vis = _timeouts()
+    guard = _lang_guard()
+    if guard:
+        system = f"{system}\n\n{guard}" if (system or "").strip() else guard
+    with httpx.Client(timeout=t_vis if uri else t_text) as cli:
         if eng == "groq":
             base = "https://api.groq.com/openai/v1"
             model = model or "llama-3.3-70b-versatile"

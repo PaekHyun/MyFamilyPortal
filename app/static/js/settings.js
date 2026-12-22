@@ -197,6 +197,16 @@ export async function viewSettings() {
         <span class="muted">줄간격</span>
         <input id="setEnFbLh" type="number" step="0.1" min="1.0" max="3.0" value="${st.en_fb_line_height || 1.8}" style="width:90px" /></div>
       <div class="muted" style="margin-top:4px">녹음 채점 <b>결과 피드백</b>(결과 카드 🤖 피드백·이력 💬 피드백)의 글자 크기(14~40px, 기본 18)와 줄간격(1.0~3.0, 기본 1.8).</div>
+      <div class="row" style="margin-top:10px"><span class="muted">AI 응답 대기시간(초)</span>
+        <input id="setLlmToText" type="number" min="10" max="600" step="10" value="${st.llm_timeout_text || 60}" style="width:80px" />
+        <span class="muted">텍스트(번역·평가·피드백)</span>
+        <input id="setLlmToVision" type="number" min="10" max="600" step="10" value="${st.llm_timeout_vision || 60}" style="width:80px" />
+        <span class="muted">비전(그림 설명)</span></div>
+      <div class="muted" style="margin-top:4px">자료관리 등록(번역·그림 설명)·평가·피드백 등 AI 응답을 기다리는 시간(10~600초, 기본 60). 로컬 AI가 느리면 올리세요 — 이 시간을 넘기면 실패로 처리되고 다음 순위/템플릿으로 넘어갑니다.</div>
+      <div class="row" style="margin-top:10px"><span class="muted" style="width:170px">AI 출력 언어 규칙(한자 방지)</span>
+        <button class="ghost" id="setLangGuardReset">🔄 기본값</button></div>
+      <div class="row" style="margin-top:4px"><textarea id="setLangGuard" class="grow" rows="3" placeholder="${esc(st.lang_guard_default || "")}">${esc(st.llm_lang_guard || "")}</textarea></div>
+      <div class="muted" style="margin-top:4px"><b>모든 AI 호출</b>(번역·성장 평가·말하기 피드백·그림 설명·사전)의 시스템 프롬프트 끝에 붙습니다 — 한국어 출력에 <b>한자(중국어 문자)가 섞이는 것 방지</b> 규칙. 비우면 기본 규칙이 적용됩니다.</div>
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
       <h3>영어 · 읽어주기(TTS)</h3>
       <div class="row"><span class="muted">목소리</span>
@@ -231,6 +241,12 @@ export async function viewSettings() {
       <div class="row" style="margin-top:8px"><span class="muted" style="width:130px">🖼 그림 보고 말하기</span>
         <button class="ghost" id="setPicTransReset">🔄 기본값</button></div>
       <div class="row" style="margin-top:4px"><textarea id="setPicTransPrompt" class="grow" rows="3" placeholder="${esc(st.trans_prompt_default || "")}">${esc(st.pic_trans_prompt || "")}</textarea></div>
+      <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
+      <h3>영어 · 말하기 피드백 프롬프트 (녹음 채점)</h3>
+      <div class="muted">녹음 채점 결과로 <b>🤖 피드백</b>을 만드는 시스템 프롬프트입니다 — 발음 평가와 함께 <b>인식된 문장의 문법·표현 평가</b>(틀리면 고친 문장 제시)가 포함됩니다. 비우면 기본값이 적용됩니다.</div>
+      <div class="row" style="margin-top:8px"><span class="muted" style="width:130px">피드백 프롬프트</span>
+        <button class="ghost" id="setSpeakFbReset">🔄 기본값</button></div>
+      <div class="row" style="margin-top:4px"><textarea id="setSpeakFb" class="grow" rows="6" placeholder="${esc(st.speak_fb_prompt_default || "")}">${esc(st.speak_fb_prompt || "")}</textarea></div>
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
       <div class="muted">단어 사전(한↔영), 자료관리 OCR 후 <b>영→한 번역</b>, 그림 보고 말하기 <b>단계별 설명</b>에 사용합니다.</div>
       <div class="muted" style="margin-top:8px">용도를 골라 순위(1·2·3)별 LLM을 지정합니다. 1순위 실패 시 2→3순위로 자동 시도합니다. 용도별 엔진이 "없음"이면 아래 <b>공통</b>을 씁니다.<br><b>그림보고 말하기</b>는 그림을 직접 보내므로 <b>비전 모델</b>을 지정하세요(예: Groq <code>meta-llama/llama-4-maverick-17b-128e-instruct</code> / <code>…-scout-17b-16e-instruct</code>, Gemini, 자체 서버 VL). 비전 미지원이면 OCR 텍스트로 자동 폴백합니다.</div>
@@ -284,7 +300,7 @@ export async function viewSettings() {
         b.onclick = async () => {
           const res = $(`#setLlmTestRes${post}${s}`);
           b.disabled = true;
-          if (res) res.textContent = "⏳ 테스트 중…(최대 60초)";
+          if (res) res.textContent = "⏳ AI 응답 기다리는 중…(설정 대기시간만큼)";
           try {
             const r = await api("/settings/test-llm", {
               method: "POST", headers: { "Content-Type": "application/json" },
@@ -360,6 +376,9 @@ export async function viewSettings() {
     const trDef = st.trans_prompt_default || "";
     $("#setReadTransReset").onclick = () => { $("#setReadTransPrompt").value = trDef; };
     $("#setPicTransReset").onclick = () => { $("#setPicTransPrompt").value = trDef; };
+    // 한자 방지 규칙·말하기 피드백 프롬프트 기본값 복원
+    $("#setLangGuardReset").onclick = () => { $("#setLangGuard").value = st.lang_guard_default || ""; };
+    $("#setSpeakFbReset").onclick = () => { $("#setSpeakFb").value = st.speak_fb_prompt_default || ""; };
     // ── 공통 [설정 저장] — 영어 탭의 모든 입력을 한 번에 저장 ──
     $("#setSave").onclick = async () => {
       const pl = {};
@@ -388,6 +407,11 @@ export async function viewSettings() {
       // 번역 프롬프트(따라읽기/그림 별도)
       pl.read_trans_prompt = $("#setReadTransPrompt").value;
       pl.pic_trans_prompt = $("#setPicTransPrompt").value;
+      // AI 응답 대기시간·출력 언어 규칙(한자 방지)·말하기 피드백 프롬프트
+      pl.llm_timeout_text = parseInt($("#setLlmToText").value, 10) || 60;
+      pl.llm_timeout_vision = parseInt($("#setLlmToVision").value, 10) || 60;
+      pl.llm_lang_guard = $("#setLangGuard").value;
+      pl.speak_fb_prompt = $("#setSpeakFb").value;
       // LLM(현재 용도 탭의 1·2·3순위)
       const post = llmScope === "common" ? "" : "_" + llmScope;
       for (const n of [1, 2, 3]) {

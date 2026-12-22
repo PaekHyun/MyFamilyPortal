@@ -726,7 +726,8 @@ def gamification(profile: int | None = None):
 # ── 녹음 & 채점 (2026-12-16) ─────────────────────────────────────────
 # 흐름: 브라우저 WAV 녹음(제자리 3버튼) → POST /assess
 #   → Azure PA(발음평가 엔진=azure + 키) → 실패/미설정 시 Groq Whisper STT + 유사도 "참조 점수"
-#   → LLM(read 스코프) 한국어 피드백(실패 시 템플릿) → english_attempts 저장 + 게이미피케이션 점수
+#   → LLM(read 스코프) 한국어 피드백(발음 + 인식 문장의 문법·표현 평가, 실패 시 템플릿)
+#   → english_attempts 저장 + 게이미피케이션 점수
 # 이력: GET /attempts(목록) · GET /attempts/{id}/audio(다시 듣기) · DELETE /attempts/{id}(삭제)
 # 그림 모드 참고 텍스트: AI 설명 전문 / 짧은 목표 문장(english_targets 캐시) / 자유 말하기(unscripted)
 
@@ -786,8 +787,12 @@ def _feedback_template(scores: dict, bad_words: list, source: str) -> str:
     return " ".join(parts)
 
 
-def _llm_feedback(mode: str, reference: str, recognized: str, scores: dict, bad_words: list, source: str) -> str:
-    """아이 눈높이 한국어 피드백 — LLM(read 스코프) 생성, 실패 시 템플릿 폴백."""
+def _llm_feedback(mode: str, reference: str, recognized: str, scores: dict, bad_words: list, source: str) -> tuple[str, str]:
+    """아이 눈높이 한국어 피드백 — LLM(read 스코프) 생성, 실패 시 템플릿 폴백.
+
+    반환: (피드백 텍스트, 생성 주체) — 주체: "llm"(AI 엔진 이름) 또는 "template"(폴백).
+    프롬프트: 설정→영어→말하기 피드백 프롬프트(speak_fb_prompt, 빈값 → 기본=발음+문법·표현 평가).
+    """
     bad = ", ".join(bad_words[:5]) if bad_words else "(없음)"
     sc = ", ".join(f"{k}={v}" for k, v in scores.items() if v is not None) or "없음"
     user = (f"[모드] {'그림 보고 말하기' if mode == 'picture' else '따라 읽기'}\n"
@@ -795,16 +800,14 @@ def _llm_feedback(mode: str, reference: str, recognized: str, scores: dict, bad_
             f"[아이가 말한 것(인식)] {recognized or '(인식 실패)'}\n"
             f"[점수] {sc} (출처: {'Azure 발음 평가' if source == 'azure' else '참조 점수(STT 비교)'})\n"
             f"[연습 단어] {bad}")
-    sys = ("너는 한국 초등학교 아이들을 위한 다정하고 격려하는 영어 선생님이야. "
-           "발음 평가 결과를 보고 한국어로 2~3문장 피드백을 써: 잘한 점 + 구체적 연습 제안 1개(점수가 낮은 단어·차원 중심) + 격려. "
-           "어려운 용어는 쓰지 마. 점수가 참조 점수면 대략적인 추정임을 부드럽게 알려줘.")
+    sys = settings.speak_feedback_prompt()
     try:
         out = (llm._call(sys, user, "read") or "").strip()
         if out:
-            return out[:600]
+            return out[:600], (llm._last_call.get("engine") or "llm")
     except Exception as e:
         print(f"[assess] LLM 피드백 실패: {type(e).__name__}: {str(e)[:120]}")
-    return _feedback_template(scores, bad_words, source)
+    return _feedback_template(scores, bad_words, source), "template"
 
 
 def _award_attempt(profile_id, score) -> int:
@@ -895,10 +898,11 @@ async def assess(file: UploadFile = File(...), reference_text: str = Form(""),
                  or (w.get("accuracy") is not None and w["accuracy"] < 70)][:6]
     scores = res.get("scores") or {}
     score_val = int(scores["pron"]) if scores.get("pron") is not None else None
-    feedback = await asyncio.to_thread(_llm_feedback, mode, reference,
-                                       res.get("recognized") or "", scores, bad_words, res.get("source") or "none")
+    feedback, fb_engine = await asyncio.to_thread(_llm_feedback, mode, reference,
+                                                  res.get("recognized") or "", scores, bad_words, res.get("source") or "none")
     detail = json.dumps({"scores": scores, "words": res.get("words") or [], "bad_words": bad_words,
-                         "pa_reason": res.get("pa_reason") or "", "stt_error": res.get("stt_error") or ""},
+                         "pa_reason": res.get("pa_reason") or "", "stt_error": res.get("stt_error") or "",
+                         "feedback_source": fb_engine},
                         ensure_ascii=False)
     awarded = _award_attempt(profile_id, score_val)
     with db.tx() as c:
@@ -910,7 +914,7 @@ async def assess(file: UploadFile = File(...), reference_text: str = Form(""),
         aid = cur.lastrowid
     return {"ok": True, "id": aid, "source": res.get("source") or "none", "score": score_val,
             "recognized": res.get("recognized") or "", "scores": scores, "words": res.get("words") or [],
-            "bad_words": bad_words, "feedback": feedback, "awarded": awarded,
+            "bad_words": bad_words, "feedback": feedback, "fb_engine": fb_engine, "awarded": awarded,
             "note": res.get("pa_reason") or res.get("stt_error") or ""}
 
 

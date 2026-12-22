@@ -273,6 +273,7 @@ def evaluate(payload: dict):
     if not llm.is_available("eval"):
         raise HTTPException(400, "평가 LLM이 없어요 — 설정 → 성장에서 평가 LLM을 연결해요 (공통 LLM이 설정돼 있으면 그것도 사용돼요)")
     try:
+        # 한자 방지 등 출력 언어 규칙은 llm._call_engine이 시스템 프롬프트 끝에 자동 추가(설정→영어)
         text = (llm._call(_EVAL_SYSTEM, _eval_user_prompt(d), scope="eval") or "").strip()
     except Exception as e:  # noqa: BLE001
         raise HTTPException(502, f"평가 생성 실패 — {type(e).__name__}: {str(e)[:140]}")

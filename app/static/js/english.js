@@ -349,8 +349,11 @@ function renderAssessResult(r, ref, refLabel) {
   const chips = paWordChips(r.words || []);
   const rec = r.recognized ? `<div class="muted" style="margin-top:8px;font-size:13px">🗣 인식된 말: "${esc(r.recognized)}"</div>` : "";
   const fb = r.feedback ? `<div style="margin-top:8px;padding:8px 10px;background:#fdf6e3;border-radius:8px;font-size:${_cfg.en_fb_font_size || 18}px;line-height:${lhOf(_cfg.en_fb_line_height)}">🤖 ${nl2br(r.feedback)}</div>` : "";
+  // AI 피드백 생성 실패(템플릿 폴백) → 경고 표시 — API 오류를 조용히 삼키지 않음(2026-12-22)
+  const fbWarn = (r.feedback && r.fb_engine === "template")
+    ? `<div class="muted" style="margin-top:6px;font-size:12px;color:var(--warn)">⚠ AI 피드백 생성 실패 — 기본 템플릿 피드백이에요. 설정 → 영어 → LLM(따라읽기) 엔진·AI 응답 대기시간을 확인하세요.</div>` : "";
   const note = (!isAzure && r.note) ? `<div class="muted" style="margin-top:6px;font-size:12px">참고: ${esc(r.note)}</div>` : "";
-  box.innerHTML = `<div class="card" style="background:#fffdf5">${badge}${bars}${chips}${rec}${fb}${note}
+  box.innerHTML = `<div class="card" style="background:#fffdf5">${badge}${bars}${chips}${rec}${fb}${fbWarn}${note}
     <div class="row" style="margin-top:8px"><button class="ghost" id="enAgainRec">🎙 다시 녹음</button></div></div>`;
   const ar = $("#enAgainRec");
   if (ar) ar.onclick = () => {
@@ -376,6 +379,7 @@ function detPanel(a) {
     ${paWordChips(d.words || [])}
     ${(d.bad_words || []).length ? `<div class="muted" style="font-size:12px;margin-top:2px">연습 단어: ${esc(d.bad_words.join(", "))}</div>` : ""}
     ${a.source !== "azure" && (d.pa_reason || d.stt_error) ? `<div class="muted" style="font-size:12px;margin-top:2px">참고: ${esc(d.pa_reason || d.stt_error)}</div>` : ""}
+    ${d.feedback_source === "template" ? `<div class="muted" style="font-size:12px;margin-top:2px;color:var(--warn)">⚠ 템플릿 피드백 (AI 생성 실패)</div>` : ""}
   </div>`;
 }
 

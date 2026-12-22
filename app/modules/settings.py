@@ -41,6 +41,54 @@ def en_tts_rate() -> float:
         return 1.25
 
 
+def _timeout(key: str, default: int = 60) -> int:
+    """LLM 호출 타임아웃(초) — 10~600 클램프, 빈값·깨진값 → 기본 60."""
+    try:
+        v = int(float(_get(key) or ""))
+    except Exception:  # noqa: BLE001
+        return default
+    return max(10, min(600, v))
+
+
+def llm_timeout_text() -> int:
+    """LLM 텍스트 호출 타임아웃(초) — 번역·평가·피드백 등. 기본 60."""
+    return _timeout("llm_timeout_text")
+
+
+def llm_timeout_vision() -> int:
+    """LLM 비전 호출 타임아웃(초) — 그림 설명 등. 기본 60."""
+    return _timeout("llm_timeout_vision")
+
+
+# ── AI 출력 언어 규칙(한자 방지) + 말하기 피드백 프롬프트 (2026-12-22) ──────────────
+LANG_GUARD_DEFAULT = ("[출력 언어 규칙] 한국어로 쓸 때는 한글만 사용한다. "
+                      "한자(중국어 문자, 간체·번체 포함)는 절대 섞지 않는다 — "
+                      "한자가 떠오르면 반드시 한글로 다시 쓴다. "
+                      "작업이 영어를 요구할 때만 영어로 쓴다.")
+
+
+def llm_lang_guard() -> str:
+    """모든 LLM 호출의 시스템 프롬프트 끝에 붙는 규칙(llm._call_engine). 빈값 → 기본(한자 방지)."""
+    return (_get("llm_lang_guard") or "").strip() or LANG_GUARD_DEFAULT
+
+
+SPEAK_FB_PROMPT_DEFAULT = (
+    "너는 한국 초등학교 아이들을 위한 다정하고 격려하는 영어 선생님이야. "
+    "발음 평가 결과와 아이가 말한 문장(인식 텍스트)을 보고 한국어로 3~5문장 피드백을 써:\n"
+    "1) 발음·유창함: 잘한 점 + 구체적 연습 제안 1개(점수가 낮은 단어·차원 중심).\n"
+    "2) 문법·표현: 인식된 문장의 문법을 평가해 — 틀린 부분이 있으면 다정하게 짚어 주고 "
+    "자연스럽게 고친 문장(영어)을 보여 준다. 틀린 게 없으면 문장이 좋다고 알려 준다.\n"
+    "3) 마지막은 격려의 말로 끝낸다.\n"
+    "어려운 용어는 쓰지 마. 점수가 참조 점수면 대략적인 추정임을 부드럽게 알려 줘. "
+    "인식 텍스트가 비어 있으면 문법 부분은 건너뛰고 발음·격려만 써."
+)
+
+
+def speak_feedback_prompt() -> str:
+    """말하기(녹음 채점) 피드백 시스템 프롬프트 — 발음 + 문법·표현 평가. 빈값 → 기본."""
+    return (_get("speak_fb_prompt") or "").strip() or SPEAK_FB_PROMPT_DEFAULT
+
+
 def _has(mod: str) -> bool:
     import importlib.util
     try:
@@ -344,6 +392,9 @@ def get_settings():
             "pic_level_prompts": pic_level_prompts(),
             "read_trans_prompt": read_trans_prompt(), "pic_trans_prompt": pic_trans_prompt(),
             "trans_prompt_default": TRANS_PROMPT_DEFAULT,
+            "llm_timeout_text": llm_timeout_text(), "llm_timeout_vision": llm_timeout_vision(),
+            "llm_lang_guard": llm_lang_guard(), "lang_guard_default": LANG_GUARD_DEFAULT,
+            "speak_fb_prompt": speak_feedback_prompt(), "speak_fb_prompt_default": SPEAK_FB_PROMPT_DEFAULT,
             "pic_defaults": {"role": PIC_ROLE_DEFAULT, "rules": PIC_RULES_DEFAULT,
                              "levels": {str(k): v for k, v in PIC_LEVEL_DEFAULTS.items()}}}
 
@@ -482,6 +533,24 @@ def update_settings(payload: dict):
             _set("en_tts_rate", str(r)); changed["en_tts_rate"] = r
         except Exception:  # noqa: BLE001
             raise HTTPException(400, "TTS 속도가 올바르지 않습니다")
+    # AI 응답 대기시간(초) — 텍스트/비전 따로, 10~600 (llm._call_engine이 매 호출 시 읽음)
+    for tk in ("llm_timeout_text", "llm_timeout_vision"):
+        if tk in payload:
+            try:
+                v = int(float(payload[tk]))
+            except Exception:  # noqa: BLE001
+                raise HTTPException(400, "AI 응답 대기시간은 숫자(10~600초)여야 합니다")
+            if v < 10 or v > 600:
+                raise HTTPException(400, "AI 응답 대기시간은 10~600초여야 합니다")
+            _set(tk, str(v)); changed[tk] = v
+    # AI 출력 언어 규칙(한자 방지) — 빈값 → 기본. 모든 LLM 호출 시스템 프롬프트 끝에 추가
+    if "llm_lang_guard" in payload:
+        _set("llm_lang_guard", str(payload["llm_lang_guard"] or "").strip())
+        changed["llm_lang_guard"] = True
+    # 말하기(녹음 채점) 피드백 프롬프트 — 빈값 → 기본(발음+문법 평가)
+    if "speak_fb_prompt" in payload:
+        _set("speak_fb_prompt", str(payload["speak_fb_prompt"] or "").strip())
+        changed["speak_fb_prompt"] = True
     # 영어 — LLM(사전·번역) 엔진·키 (공통 1·2·3 + 용도별 read/picture \u00d7 1·2·3)
     for scope in ("", "_read", "_picture", "_eval"):
       for sfx in ("", "2", "3"):

@@ -15,6 +15,8 @@ const triDot = (n, label) => {
 let ENMANKIND = "read";   // 자료관리: read(따라 읽기) / picture(그림 보고 말하기)
 let ENMTREE = {};          // 자료관리 트리 펼침(기본 접힘)
 let ENMSEL = {};           // 일괄 재처리: 체크박스 선택된 페이지(id → true)
+let ENMSER = null;         // 페이지 카드: 선택된 시리즈 id(캐스케이드 선택 기억 — 재렌더에도 유지)
+let ENMPBOOK = null;       // 페이지 카드: 선택된 책 id
 let selPage = null;        // 트리에서 선택한 페이지(id) — 텍스트 수정 대상(재실행에도 유지)
 
 export async function enManage() {
@@ -52,8 +54,11 @@ export async function enManage() {
     const name = $("#enBook").value.trim();
     if (!name) { alert("책 이름을 입력하세요"); return; }
     const sid = $("#enBookSeries").value; if (!sid) { alert("시리즈를 먼저 추가하세요"); return; }
-    try { await post("/english/books", { series_id: parseInt(sid, 10), name, kind }); }
+    let r;
+    try { r = await post("/english/books", { series_id: parseInt(sid, 10), name, kind }); }
     catch (e) { alert(e.message || "책 추가 실패"); return; }
+    // 새 책을 페이지 카드에 바로 선택(시리즈 → 책 → 파일 순서 흐름 유지)
+    ENMSER = parseInt(sid, 10); ENMPBOOK = (r && r.id) || null;
     enManage();
   };
   // 시리즈/책 이름 수정: ✏ → 인라인 입력(저장→PATCH, 취소/ESC→다시 렌더)
@@ -88,26 +93,42 @@ export async function enManage() {
 
   async function renderBookPages(selBook) {
     const bks = (await api(`/english/books?kind=${kind}`)).books || [];
+    const srs = (await api(`/english/series?kind=${kind}`)).series || [];
     const box = $("#enPagesBox");
     if (!box) return;   // 업로드 처리 중 화면 이탈 — DOM이 사라짐 (null 오류 방지)
     if (!bks.length) { box.innerHTML = `<h3>페이지</h3><div class="muted">위에서 책을 먼저 추가하세요.</div>`; return; }
-    const bid = selBook || bks[0].id;
-    const pgs = (await api(`/english/pages?book_id=${bid}`)).pages || [];
-    box.innerHTML = `<h3>페이지 <span class="muted">(${bks.find((x) => x.id === bid).name})</span></h3>
-      <div class="row"><span class="muted">책</span>
-        <select id="enPBook" style="width:200px">${bks.map((x) => `<option value="${x.id}" ${x.id === bid ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
-        <input type="file" id="enPFiles" accept="image/*" multiple>
-        <button class="primary" id="enPAdd">${isPic ? "+ 그림 추가" : "+ 페이지(그림) 추가"}</button>
+    // 시리즈 → 책 → 파일 캐스케이드: 이전 선택(ENMSER/ENMPBOOK) 기억.
+    // 책 이름 중복은 시리즈별로 허용됨(백엔드 고유키 series_id+name) — 시리즈를 먼저 골라야 같은 이름의 다른 책을 정확히 고를 수 있음.
+    if (selBook) ENMPBOOK = selBook;
+    const bkOf = (id) => bks.find((x) => x.id === id) || null;
+    if (bkOf(ENMPBOOK)) ENMSER = bkOf(ENMPBOOK).series_id;
+    if (!srs.some((s2) => s2.id === ENMSER)) ENMSER = bkOf(bks[0].id).series_id;
+    const serBooks = bks.filter((x) => x.series_id === ENMSER).slice().sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+    if (!serBooks.some((x) => x.id === ENMPBOOK)) ENMPBOOK = serBooks.length ? serBooks[0].id : null;
+    const bid = ENMPBOOK;
+    const ser = srs.find((s2) => s2.id === ENMSER) || null;
+    const book = bkOf(bid);
+    const pgs = bid ? (await api(`/english/pages?book_id=${bid}`)).pages || [] : [];
+    box.innerHTML = `<h3>페이지 <span class="muted">(${esc((ser && ser.name) || "")}${book ? " / " + esc(book.name) : ""})</span></h3>
+      <div class="row"><span class="muted">시리즈</span>
+        <select id="enPSeries" style="width:170px">${srs.map((s2) => `<option value="${s2.id}" ${s2.id === ENMSER ? "selected" : ""}>${esc(s2.name)}</option>`).join("") || "<option value=''> (시리즈 없음)</option>"}</select>
+        <span class="muted">책</span>
+        <select id="enPBook" style="width:200px" ${book ? "" : "disabled"}>${serBooks.map((x) => `<option value="${x.id}" ${x.id === bid ? "selected" : ""}>${esc(x.name)}</option>`).join("") || "<option value=''>(이 시리즈에 책 없음)</option>"}</select>
+        <input type="file" id="enPFiles" accept="image/*" multiple ${bid ? "" : "disabled"}>
+        <button class="primary" id="enPAdd" ${bid ? "" : "disabled"}>${isPic ? "+ 그림 추가" : "+ 페이지(그림) 추가"}</button>
         ${isPic ? `<label class="tag"><input type="checkbox" id="enPDesc" style="width:auto" checked> AI로 단계별 미리 읽어주기</label>` : `<label class="tag"><input type="checkbox" id="enPOcr" style="width:auto" checked> OCR → 번역 → TTS 자동</label>`}</div>
-      <div class="muted" style="margin-top:4px">여러 장 선택 시 <b>파일명 순서</b>대로 추가됩니다.${isPic ? ` 체크하면 업로드 직후 <b>1~${picN()}단계 AI 설명</b>을 만들어 저장합니다.` : " 체크하면 업로드 직후 <b>OCR(영어 추출) → 번역 → TTS</b>를 자동 실행합니다."}<br>첫 업로드의 OCR은 모델 로딩(최초 실행 시 다운로드)으로 수 분 걸릴 수 있어요. 처리 중에도 서버는 다른 요청에 정상 응답하며, 진행 상태에 경과 시간이 표시됩니다. 오래 걸리면 서버 콘솔의 <b>[proc]/[ocr]/[tts]</b> 로그로 단계를 확인하세요.</div>
+      <div class="muted" style="margin-top:4px"><b>시리즈 → 책 → 파일</b> 순서로 등록합니다. 책 이름이 같아도 <b>다른 시리즈라면 별다른 책</b>으로 등록돼요.
+여러 장 선택 시 <b>파일명 순서</b>대로 추가됩니다.${isPic ? ` 체크하면 업로드 직후 <b>1~${picN()}단계 AI 설명</b>을 만들어 저장합니다.` : " 체크하면 업로드 직후 <b>OCR(영어 추출) → 번역 → TTS</b>를 자동 실행합니다."}<br>첫 업로드의 OCR은 모델 로딩(최초 실행 시 다운로드)으로 수 분 걸릴 수 있어요. 처리 중에도 서버는 다른 요청에 정상 응답하며, 진행 상태에 경과 시간이 표시됩니다. 오래 걸리면 서버 콘솔의 <b>[proc]/[ocr]/[tts]</b> 로그로 단계를 확인하세요.</div>
       <div id="enPStatus" class="muted" style="margin-top:4px"></div>
       <div style="margin-top:8px">${pgs.map((pg) => `<div class="row" style="align-items:center;padding:2px 0">
         <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:44px;height:44px;object-fit:cover;border-radius:6px" onerror="this.style.visibility='hidden'">
         <span>${esc(pg.orig_name || pg.text_en || pg.ocr_text || ("페이지 " + pg.page_no))}</span>
         ${!isPic ? `<span class="muted" style="margin-left:6px">${pg.ocr_text ? esc(pg.ocr_text.slice(0, 40)) : "(텍스트 없음)"}</span>` : ""}</div>`).join("") || "<div class='muted'>페이지 없음</div>"}</div>`;
-    $("#enPBook").onchange = (ev) => renderBookPages(parseInt(ev.target.value, 10));
+    $("#enPSeries").onchange = (ev) => { ENMSER = parseInt(ev.target.value, 10); ENMPBOOK = null; renderBookPages(); };
+    $("#enPBook").onchange = (ev) => { ENMPBOOK = parseInt(ev.target.value, 10) || null; renderBookPages(); };
     box.querySelectorAll(".thumb").forEach((im) => im.onclick = () => lightbox(im.dataset.src));
     $("#enPAdd").onclick = async () => {
+      if (!bid) { alert("책을 먼저 추가하세요."); return; }
       const f = $("#enPFiles").files; if (!f || !f.length) { alert("그림을 선택하세요"); return; }
       const desc = isPic && $("#enPDesc") && $("#enPDesc").checked;
       const useOcr = !isPic && $("#enPOcr") && $("#enPOcr").checked;
