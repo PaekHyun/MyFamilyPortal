@@ -176,54 +176,60 @@ def _call_engine(c: dict, system: str, user: str, image_path: str | None = None)
     model = c["model"]
     uri = _data_uri(image_path) if image_path else None
     t_text, t_vis = _timeouts()
+    t = t_vis if uri else t_text
     guard = _lang_guard()
     if guard:
         system = f"{system}\n\n{guard}" if (system or "").strip() else guard
-    with httpx.Client(timeout=t_vis if uri else t_text) as cli:
-        if eng == "groq":
-            base = "https://api.groq.com/openai/v1"
-            model = model or "llama-3.3-70b-versatile"
-        elif eng == "openai":
-            base = c["base_url"] or "https://api.openai.com/v1"
-            model = model or "gpt-4o-mini"
-        if eng in ("groq", "openai"):
-            headers = {"Content-Type": "application/json"}
-            if c["api_key"]:
-                headers["Authorization"] = f"Bearer {c['api_key']}"
-            if uri:
-                content = [{"type": "text", "text": system + "\n\n" + user},
-                           {"type": "image_url", "image_url": {"url": uri}}]
-            else:
-                content = system + "\n\n" + user
-            r = cli.post(f"{base.rstrip('/')}/chat/completions",
-                         headers=headers,
-                         json={"model": model, "temperature": 0.2,
-                               "messages": ([{"role": "system", "content": system}] if uri else []) +
-                                           [{"role": "user", "content": content}]})
-            r.raise_for_status()
-            return r.json()["choices"][0]["message"]["content"]
-        if eng == "gemini":
-            model = model or "gemini-1.5-flash"
-            parts = [{"text": system + "\n\n" + user}]
-            if uri:
-                mime = uri.split(";")[0].split(":")[1]
-                parts.append({"inline_data": {"mime_type": mime, "data": uri.split(",")[1]}})
-            r = cli.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                         params={"key": c["api_key"]},
-                         json={"contents": [{"parts": parts}]})
-            r.raise_for_status()
-            return r.json()["candidates"][0]["content"]["parts"][0]["text"]
-        if eng == "ollama":
-            base = c["base_url"] or "http://localhost:11434"
-            model = model or "qwen2.5:7b"
-            msg = {"role": "user", "content": user}
-            if uri:
-                msg = {"role": "user", "content": user, "images": [uri.split(",")[1]]}
-            r = cli.post(f"{base}/api/chat",
-                         json={"model": model, "stream": False,
-                               "messages": [{"role": "system", "content": system}, msg]})
-            r.raise_for_status()
-            return r.json()["message"]["content"]
+    try:
+        with httpx.Client(timeout=t) as cli:
+            if eng == "groq":
+                base = "https://api.groq.com/openai/v1"
+                model = model or "llama-3.3-70b-versatile"
+            elif eng == "openai":
+                base = c["base_url"] or "https://api.openai.com/v1"
+                model = model or "gpt-4o-mini"
+            if eng in ("groq", "openai"):
+                headers = {"Content-Type": "application/json"}
+                if c["api_key"]:
+                    headers["Authorization"] = f"Bearer {c['api_key']}"
+                if uri:
+                    content = [{"type": "text", "text": system + "\n\n" + user},
+                               {"type": "image_url", "image_url": {"url": uri}}]
+                else:
+                    content = system + "\n\n" + user
+                r = cli.post(f"{base.rstrip('/')}/chat/completions",
+                             headers=headers,
+                             json={"model": model, "temperature": 0.2,
+                                   "messages": ([{"role": "system", "content": system}] if uri else []) +
+                                               [{"role": "user", "content": content}]})
+                r.raise_for_status()
+                return r.json()["choices"][0]["message"]["content"]
+            if eng == "gemini":
+                model = model or "gemini-1.5-flash"
+                parts = [{"text": system + "\n\n" + user}]
+                if uri:
+                    mime = uri.split(";")[0].split(":")[1]
+                    parts.append({"inline_data": {"mime_type": mime, "data": uri.split(",")[1]}})
+                r = cli.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                             params={"key": c["api_key"]},
+                             json={"contents": [{"parts": parts}]})
+                r.raise_for_status()
+                return r.json()["candidates"][0]["content"]["parts"][0]["text"]
+            if eng == "ollama":
+                base = c["base_url"] or "http://localhost:11434"
+                model = model or "qwen2.5:7b"
+                msg = {"role": "user", "content": user}
+                if uri:
+                    msg = {"role": "user", "content": user, "images": [uri.split(",")[1]]}
+                r = cli.post(f"{base}/api/chat",
+                             json={"model": model, "stream": False,
+                                   "messages": [{"role": "system", "content": system}, msg]})
+                r.raise_for_status()
+                return r.json()["message"]["content"]
+    except httpx.TimeoutException as e:
+        # 타임아웃 오류에 실제 적용된 초를 포함(2026-12-22) — 설정(설정→영어→AI 응답 대기시간)이
+        # 반영된 것인지 화면·로그에서 바로 알 수 있다. TimeoutException은 Connect/Read/Write/Pool 모두 커버.
+        raise RuntimeError(f"LLM 응답 대기시간 초과({t}초) — 설정→영어→'AI 응답 대기시간'(10~600초)에서 조정") from e
     raise RuntimeError("지원하지 않는 LLM 엔진")
 
 
