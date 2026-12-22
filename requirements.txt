@@ -17,6 +17,9 @@ fastapi==0.136.1
 uvicorn==0.46.0
 python-multipart==0.0.27      # File/UploadFile(사진·음성 업로드)에 필요
 pillow==12.1.1                # 썸네일·이미지 처리
+pillow-heif                   # HEIC(아이폰·삼성 '고효율' 사진) 디코딩 — 썸네일·원근크롭·서빙 JPEG 변환(2026-12-23).
+                              # 미설치 시 HEIC 사진: 썸네일 생성 실패 + 크롬계 브라우저에서 미리보기 안 됨(원본 저장은 정상).
+                              # 미설치해도 포털은 정상 동작 — HEIC 사용자만 설치 권장.
 reportlab==4.4.10             # 연간 앨범 PDF 생성
 httpx==0.28.1                 # 구글 캘린더 REST 호출
 cryptography                  # 자체 서명 HTTPS 인증서 자동 생성(python serve.py https)

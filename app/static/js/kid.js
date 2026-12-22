@@ -15,8 +15,11 @@ function kidPhotoGroups(media, coverId) {
   return Object.entries(g).map(([gid, list]) => {
     const pick = (r) => list.find((x) => x.role === r);
     const disp = pick("cropped") || pick("original") || pick("thumb") || list[0];
+    const thumb = pick("thumb");
     const anyId = list.map((x) => x.id);
-    return { gid, list, disp, isCover: anyId.includes(coverId) };
+    // thumbId: 그리드/카드용 썸네일(480px JPEG) — 원본(수 MB) 대신 로드해 모바일 속도를 살리고,
+    // 브라우저가 못 그리는 포맷(HEIC 원본)도 썸네일은 항상 표시되게 한다(2026-12-23). 확대(라이트박스)는 disp 유지.
+    return { gid, list, disp, thumbId: thumb ? thumb.id : null, isCover: anyId.includes(coverId) };
   });
 }
 
@@ -51,7 +54,7 @@ export async function viewKid() {
     const gs = kidPhotoGroups(e.media, e.cover_media_id);
     const cover = gs.find((g) => g.isCover) || gs[0];
     const imgHtml = cover
-      ? `<div class="kid-img"><img class="thumb" data-src="${API}/diary-kid/media/${cover.disp.id}" src="${API}/diary-kid/media/${cover.disp.id}"></div>`
+      ? `<div class="kid-img"><img class="thumb" data-src="${API}/diary-kid/media/${cover.disp.id}" src="${API}/diary-kid/media/${cover.thumbId || cover.disp.id}"></div>`
       : `<span class="muted">사진 없음</span>`;
     // 미리보기 인라인 재생기 (모바일·데스크톱 동일): 음성·영상 첨부를 바로 재생
     const players = [
@@ -100,7 +103,7 @@ async function openKid(id, draftDate) {
   const pendingDel = new Set();   // 저장 시 삭제할 사진(그룹)
   let coverSel = (groups.find((g) => g.isCover) || {}).disp ? groups.find((g) => g.isCover).disp.id : null;
   const groupHtml = groups.map((g) => `<div class="kid-photo">
-      <img class="thumb" data-src="${API}/diary-kid/media/${g.disp.id}" src="${API}/diary-kid/media/${g.disp.id}">
+      <img class="thumb" data-src="${API}/diary-kid/media/${g.disp.id}" src="${API}/diary-kid/media/${g.thumbId || g.disp.id}">
       <div class="kid-photo-bar">
         <label class="tag"><input type="radio" name="kidCover" data-cover="${g.disp.id}" ${g.isCover ? "checked" : ""} style="width:auto"> 대표</label>
         <button class="ghost" data-kdel="${g.disp.id}" title="삭제(저장 시 반영)">✕</button>
@@ -160,12 +163,18 @@ async function openKid(id, draftDate) {
   };
   dlg.querySelector("#kidImgs").onchange = async (ev) => {
     if (!ev.target.files.length) return;
-    await save();   // 첨부 전에 일기 생성/저장
-    const fd = new FormData();
-    for (const f of ev.target.files) fd.append("files", f);
-    const cropOn = dlg.querySelector("#kidCrop").checked ? "true" : "false";
-    await api(`/diary-kid/entries/${id}/images?crop=${cropOn}`, { method: "POST", body: fd });
-    dlg.remove(); viewKid(); openKid(id);
+    // 업로드 실패를 조용히 삼키지 않는다(2026-12-23) — 기존엔 예외가 화면에 안 뜨고 사진만 안 보였음.
+    try {
+      await save();   // 첨부 전에 일기 생성/저장
+      const fd = new FormData();
+      for (const f of ev.target.files) fd.append("files", f);
+      const cropOn = dlg.querySelector("#kidCrop").checked ? "true" : "false";
+      await api(`/diary-kid/entries/${id}/images?crop=${cropOn}`, { method: "POST", body: fd });
+      dlg.remove(); viewKid(); openKid(id);
+    } catch (e) {
+      ev.target.value = "";   // 같은 파일 재선택 가능하게 리셋
+      alert("사진 업로드에 실패했어요: " + ((e && e.message) || e) + "\n잠시 후 다시 시도하세요. (대형 사진은 업로드가 느릴 수 있어요)");
+    }
   };
   // 사진 삭제: 즉시 삭제하지 않고 '삭제 예정' 토글 → 저장 시 반영. 대표그림 선택도 로컬 기록.
   dlg.querySelectorAll("[data-kdel]").forEach((b) => b.onclick = () => {

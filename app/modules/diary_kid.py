@@ -54,6 +54,17 @@ _PC_DIR = _find_pc_dir()
 def _try_crop(data: bytes) -> bytes | None:
     """원근 보정 시도. cv2/PerspectiveCrop 없으면 None."""
     try:
+        # HEIC(아이폰·삼성 고효율 사진) — cv2가 못 읽으므로 pillow-heif로 JPEG 바이트로 디코딩 먼저(2026-12-23).
+        # ISO BMFF 매직: 바이트 4~7 = 'ftyp'. 미설치/실패 시 None(크롭 생략 — 원본만 저장되는 기존 동작).
+        if data[4:8] == b"ftyp":
+            import io as _io
+            from PIL import Image as _PI, ImageOps as _PIO
+            import pillow_heif as _ph
+            _ph.register_heif_opener()
+            _im = _PIO.exif_transpose(_PI.open(_io.BytesIO(data)))
+            _jb = _io.BytesIO()
+            _im.convert("RGB").save(_jb, format="JPEG", quality=92)
+            data = _jb.getvalue()
         if _PC_DIR and str(_PC_DIR) not in sys.path:
             sys.path.insert(0, str(_PC_DIR))
         import cv2  # noqa: F401
@@ -565,6 +576,24 @@ def serve_media(mid: int):
             if not fp.exists():
                 raise FileNotFoundError(row["rel_path"])
             return FileResponse(fp, media_type=row["mime"])
+        mime = (row["mime"] or "").lower()
+        if mime.startswith("image/heic") or mime.startswith("image/heif"):
+            # HEIC는 크롬계 브라우저가 렌더 못 함 — pillow-heif 있으면 JPEG로 즉시 변환해 서빙(2026-12-23).
+            # 기존에 업로드된 HEIC(썸네일 없는 구데이터)도 이 경로로 복구된다. 변환 실패 시 원본 서빙(다운로드는 가능).
+            try:
+                import io
+                from PIL import Image, ImageOps
+                import pillow_heif
+                pillow_heif.register_heif_opener()
+                fp0 = utils.abs_path(row["rel_path"])
+                if fp0.exists():
+                    him = ImageOps.exif_transpose(Image.open(fp0))
+                    ob = io.BytesIO()
+                    him.convert("RGB").save(ob, format="JPEG", quality=88)
+                    from fastapi.responses import Response
+                    return Response(content=ob.getvalue(), media_type="image/jpeg")
+            except Exception:  # noqa: BLE001
+                pass
         return utils.file_response(row["rel_path"], row["mime"])
     except FileNotFoundError:
         raise HTTPException(404, "file missing")

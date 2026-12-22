@@ -162,11 +162,34 @@ def guess_mime(filename: str) -> str:
     }.get(ext, "application/octet-stream")
 
 
+_HEIF_OPENER = False   # pillow-heif 등록 1회 시도(미설치면 매 호출 무시 — import 실패는 저비용)
+
+
+def _ensure_heif() -> None:
+    """HEIC(아이폰·삼성 고효율 사진) 디코딩 지원 — pillow-heif가 있을 때만 등록(2026-12-23).
+
+    미설치여도 예외를 던지지 않는다: 썸네일/크롭만 실패하고 원본 저장은 정상(구동과 동일).
+    """
+    global _HEIF_OPENER
+    if _HEIF_OPENER:
+        return
+    try:
+        import pillow_heif
+        pillow_heif.register_heif_opener()
+        _HEIF_OPENER = True
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def make_thumb(data: bytes, max_side: int = 480) -> bytes | None:
     try:
         import io
-        from PIL import Image
+        from PIL import Image, ImageOps
+        _ensure_heif()
         img = Image.open(io.BytesIO(data))
+        # 휴대폰 사진 EXIF 회전 적용 — 그리드 썸네일이 원본 대신 쓰이면서 필수(2026-12-23):
+        # 브라우저는 <img> 원본을 EXIF대로 자동 회전하지만 PIL은 아니어서, 썸네일이 옆으로 눕는다.
+        img = ImageOps.exif_transpose(img)
         img = img.convert("RGB")
         img.thumbnail((max_side, max_side))
         out = io.BytesIO()

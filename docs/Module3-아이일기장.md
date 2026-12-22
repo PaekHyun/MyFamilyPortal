@@ -396,3 +396,16 @@ app/modules/diary_kid/
 - **수정**: `backfill_media_group_ids()`(diary_kid) — 서버 시작 훅에서 백필 → heal 순서 1회 실행. 짝지기는 **같은 entry + 같은 파일명(업로드명) + created_at 5초 이내 클러스터**; 클러스터마다 공유 gid 부여. 같은 파일명의 재업로드(간격 5초 초과)는 별도 그룹으로 분리.
 - 파일명 규칙: original `{uuid8}_{filename}` / cropped `…_cropped_{filename}` / thumb `…_thumb_{filename}` (패턴 불일치 row는 NULL 유지 — 기존 동작과 동일, 회귀 없음).
 - 실측: 같은 파일명 2회 업로드(30분 간격) → 서로 다른 gid 2개, 앨범 쿼리 결과 크롭본만(원본 제외) ✓.
+
+## 24. 모바일 사진 미리보기 수정 — HEIC 지원 (2026-12-23)
+
+- **증상**: 모바일에서 아이 일기 사진 업로드 후 **미리보기가 안 보임** — 모바일에서만인지 데스크톱에서도인지 확인 전이었음. 실제로는 HEIC 원본을 렌더 못 하는 **크롬계 브라우저 전체(모바일·데스크톱)에 영향**.
+- **원인**: 아이폰·삼성의 "고효율" 사진(**HEIC**)은 PIL이 디코딩 못 함 → ① 썸네일 생성 실패(`make_thumb` → None) ② 표시 버전 우선순위가 `cropped → original → thumb`라 **원본(HEIC)이 그대로 서빙**(`image/heic`) → 크롬계 브라우저 렌더 불가 → 깨진 이미지. 부수 문제: 그리드/카드가 원본(수 MB)을 직접 로드(모바일 느림), 업로드 예외가 try/catch 없어 **실패가 조용히 넘어감**.
+- **수정**:
+  1. `utils.make_thumb` — **pillow-heif 지연 등록**(미설치면 무시하고 진행, 원본 저장은 기존대로 정상) + **EXIF 회전 보정**(`ImageOps.exif_transpose` — 그리드가 썸네일을 쓰면서 필수: 브라우저는 원본을 EXIF대로 자동 회전하지만 PIL은 아님). 여행 사진(trips) 썸네일에도 동일 적용됨.
+  2. `diary_kid._try_crop` — HEIC 바이트(ISO BMFF 매직 `ftyp`)를 pillow-heif로 JPEG 디코딩 후 cv2 파이프라인 전달 → **HEIC도 원근 보정 가능**.
+  3. `diary_kid.serve_media` — `image/heic`/`image/heif`mime → **즉시 JPEG 변환 서빙**(pillow-heif 있을 때). 수정 전에 올라온 **구 HEIC(썸네일 없는 원본)도 이 경로로 복구**되고 라이트박스 전체보기가 동작. 변환 실패 시 원본 서빙(다운로드는 가능).
+  4. `kid.js` — 그리드·카드 img가 **썸네일 우선**(`thumbId`, 480px JPEG — 모바일 속도 + 포맷과 무관하게 항상 표시), **라이트박스는 표시 버전 유지**(전체 화질). 사진 선택 `onchange` **try/catch + alert**(실패 사유 표시, 파일 입력 리셋으로 같은 파일 재선택 가능).
+  5. `requirements.txt` — **`pillow-heif` 추가**. 미설치 시 HEIC만 썸네일·크롭·변환 실패(원본 저장·포털 정상) — HEIC 사용자만 설치 권장.
+- **검증**: pillow-heif로 생성한 **실제 HEIC** 업로드 → 썸네일 생성 + 원본 서빙 `image/jpeg` 변환 + EXIF 회전 JPEG 썸네일 **세로(320×480, 회전 적용)** + 브라우저 그리드/카드 렌더(naturalWidth>0) + **구 HEIC(썸네일 없음) 변환 서빙 복구** + 대표그림 자동 지정 유지. 테스트 데이터(일기 2건·미디어 6건·구글 이벤트 2건·폴더) 완전 정리.
+- **참고**: 수정 전에 업로드된 사진의 **기존 썸네일 파일**(누운 EXIF 회전 포함)은 재생성되지 않음 — 필요하면 해당 사진 삭제 후 재업로드(구 HEIC 원본 표시는 변환 서빙으로 이미 복구).
