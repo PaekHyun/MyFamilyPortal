@@ -67,8 +67,9 @@ async function viewTripList() {
       <div class="row" style="margin-top:10px">
         ${tabBtn("all", "전체")}${tabBtn("domestic", "국내")}${tabBtn("overseas", "해외")}
         <input class="grow" id="tpQ" placeholder="제목·지역·도시 검색" value="${esc(_st.q)}" style="max-width:280px" />
-        <a href="${API}/trips/template.xlsx" download><button class="ghost" style="margin:0">📥 엑셀 템플릿</button></a>
+        <button class="ghost" id="tpTpl" style="margin:0">📥 엑셀 템플릿</button>
       </div>
+      <div class="muted" id="tpTplMsg" style="margin-top:6px"></div>
     </div>
     <div class="card" style="margin-bottom:14px">
       <h3>🗺 방문 도시 지도 <span class="muted" style="font-weight:400">— 색은 방문 횟수 (3회↑ 분홍 · 2회 주황 · 1회 노랑)</span></h3>
@@ -79,6 +80,38 @@ async function viewTripList() {
   v.querySelectorAll(".tp-filter").forEach((b) => b.onclick = () => { _st.filter = b.dataset.filter; viewTrips(); });
   const qEl = $("#tpQ");
   qEl.oninput = () => { clearTimeout(window._tpq); window._tpq = setTimeout(() => { _st.q = qEl.value.trim(); viewTrips(); }, 300); };
+  // 엑셀 템플릿 다운로드 — fetch→blob(2026-12-22): <a download>는 서버 오류(422/500/503)를
+  // 조용히 실패시켜 원인 파악이 불가했음. 이제 오류 문구를 화면(#tpTplMsg)에 그대로 표시.
+  $("#tpTpl").onclick = async () => {
+    const msg = $("#tpTplMsg");
+    msg.style.color = "";
+    msg.textContent = "⏳ 템플릿 내려받는 중…";
+    try {
+      const res = await fetch(`${API}/trips/template.xlsx`);
+      if (!res.ok) {
+        let d = "";
+        try {
+          const j = await res.json();
+          d = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail ?? j);
+        } catch { d = ""; }
+        throw new Error(`${res.status}${d ? ` — ${d}` : ""}`);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "travel-template.xlsx";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      msg.style.color = "var(--ok)";
+      msg.textContent = "✅ 다운로드 완료 — 브라우저 다운로드 폴더를 확인하세요 (travel-template.xlsx)";
+    } catch (e) {
+      msg.style.color = "var(--warn)";
+      msg.textContent = `⚠ 템플릿 다운로드 실패 — ${e && e.message ? e.message : e}`;
+    }
+  };
   const list = $("#tpList");
   if (!trips.length) list.innerHTML = `<div class="card muted">${_st.q || _st.filter !== "all" ? "조건에 맞는 여행이 없어요." : "아직 여행 기록이 없어요 — 오른쪽 위 '+ 새 여행'으로 추가해 보세요."}</div>`;
   for (const t of trips) {

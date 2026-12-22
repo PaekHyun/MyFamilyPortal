@@ -300,9 +300,19 @@ def map_units():
 
 @router.get("/template.xlsx")
 def template_xlsx():
-    """여행 일정 엑셀 템플릿 다운로드(단계6) — app/trip_template.py가 생성(임포터 형식 준수)."""
-    from ..trip_template import build_template_bytes
-    data = build_template_bytes()
+    """여행 일정 엑셀 템플릿 다운로드(단계6) — app/trip_template.py가 생성(임포터 형식 준수).
+
+    실패 사유를 화면에 드러낸다(2026-12-22): openpyxl 미설치(503)·생성 오류(500)는
+    프론트가 배너로 표시 — 실패 이유가 화면에 보여야 원인을 바로 알 수 있다.
+    """
+    try:
+        from ..trip_template import build_template_bytes
+    except ImportError as e:
+        raise HTTPException(503, f"서버에 openpyxl이 설치되어 있지 않아요 — 'pip install openpyxl' 후 서버 재시작 ({type(e).__name__})")
+    try:
+        data = build_template_bytes()
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(500, f"템플릿 생성 실패 — {type(e).__name__}: {e}")
     return Response(content=data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": "attachment; filename=travel-template.xlsx"})
 
