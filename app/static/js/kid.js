@@ -120,6 +120,7 @@ async function openKid(id, draftDate) {
     <textarea id="kidNote" placeholder="메모" style="margin-top:8px">${esc(e.note || "")}</textarea>
     <div class="row" style="margin-top:10px">
       <button class="ghost" id="kidRec">🎙 음성 녹음</button>
+      <input type="file" accept="audio/*,.webm,.ogg,.opus,.m4a,.aac,.flac" multiple id="kidAudio" title="음성 파일 업로드 (mp3·wav·m4a·webm·ogg·opus·aac·flac)" style="max-width:220px" />
       ${isNew ? "" : `<button class="ghost" id="kidDel" style="color:var(--warn)">삭제</button>`}
       <button class="primary" id="kidSave">${isNew ? "저장" : "저장"}</button>
       <button class="ghost" id="kidClose">닫기</button>
@@ -199,12 +200,27 @@ async function openKid(id, draftDate) {
     catch (e) { alert("삭제 실패: " + (e.message || e)); return; }
     dlg.remove(); viewKid(); openKid(id);
   });
+  dlg.querySelector("#kidAudio").onchange = async (ev) => {
+    if (!ev.target.files.length) return;
+    // 음성 파일은 /voice 엔드포인트(role='voice')로 — 녹음과 동일 경로로 <audio> 재생기 표시
+    try {
+      await save();   // 첨부 전에 일기 생성/저장
+      for (const f of ev.target.files) {
+        await uploadVoice(`/diary-kid/entries/${id}/voice`, f, f.name);
+      }
+      dlg.remove(); viewKid(); openKid(id);
+    } catch (e) {
+      ev.target.value = "";   // 같은 파일 재선택 가능하게 리셋
+      alert("음성 업로드에 실패했어요: " + ((e && e.message) || e) + "\n(mp3·wav·m4a·webm·ogg·opus·aac·flac 파일인지 확인하세요)");
+    }
+  };
   dlg.querySelector("#kidRec").onclick = async () => {
     const blob = await recordDialog();
     if (!blob) return;
     await save();
     dlg.querySelector("#kidRec").disabled = true;
     try { await uploadVoice(`/diary-kid/entries/${id}/voice`, blob, "voice.webm"); }
+    catch (e) { alert("음성 업로드에 실패했어요: " + ((e && e.message) || e)); return; }
     finally { dlg.querySelector("#kidRec").disabled = false; }
     dlg.remove(); viewKid(); openKid(id);
   };

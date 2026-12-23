@@ -147,13 +147,25 @@ async def save_upload_stream(module: str, filename: str, uf, *parts,
             "sha256": h.hexdigest(), "mime": mime or guess_mime(fname)}
 
 
+_AUDIO_EXTS = {".webm", ".m4a", ".wav", ".mp3", ".ogg", ".opus", ".aac", ".flac"}
+
+
+def is_audio(filename: str, content_type: str | None = None) -> bool:
+    """음성 파일 판별 — content_type 우선, 없으면 확장자."""
+    ct = (content_type or "").split(";")[0].strip().lower()
+    if ct.startswith("audio/"):
+        return True
+    return Path(filename or "").suffix.lower() in _AUDIO_EXTS
+
+
 def guess_mime(filename: str) -> str:
     ext = Path(filename).suffix.lower()
     return {
         ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
         ".webp": "image/webp", ".gif": "image/gif", ".heic": "image/heic",
         ".webm": "audio/webm", ".m4a": "audio/mp4", ".wav": "audio/wav",
-        ".mp3": "audio/mpeg", ".pdf": "application/pdf",
+        ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".opus": "audio/opus",
+        ".aac": "audio/aac", ".flac": "audio/flac", ".pdf": "application/pdf",
         # 영상(2026-12-16 일기 영상 첨부): .webm은 녹음 음성(audio/webm) 유지
         ".mp4": "video/mp4", ".mov": "video/quicktime", ".avi": "video/x-msvideo",
         ".mkv": "video/x-matroska", ".m4v": "video/x-m4v", ".3gp": "video/3gpp",

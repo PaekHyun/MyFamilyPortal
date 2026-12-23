@@ -548,12 +548,16 @@ def set_cover(eid: int, payload: dict):
 async def upload_voice(eid: int, file: UploadFile = File(...)):
     if not db.query_one("SELECT id FROM diary_kid_entries WHERE id=? AND deleted_at IS NULL", (eid,)):
         raise HTTPException(404, "entry not found")
-    data = await file.read()
-    meta = utils.save_upload("diary-kid", file.filename or "voice.webm", data, str(eid))
+    ctype = (file.content_type or "").split(";")[0].strip().lower()
+    if not utils.is_audio(file.filename, ctype):
+        raise HTTPException(400, "음성 파일이 아니에요 (mp3·wav·m4a·webm·ogg·opus·aac·flac)")
+    # 청크 스트리밍 저장 — 메모리에 통째로 올리지 않는다(영상과 동일 방식)
+    meta = await utils.save_upload_stream("diary-kid", file.filename or "voice.webm", file, str(eid),
+                                          mime=ctype or None)
     with db.tx() as c:
         cur = c.execute("INSERT INTO diary_kid_media(entry_id, role, rel_path, mime, bytes, created_at) "
                         "VALUES (?,?,?,?,?,?)",
-                        (eid, "voice", meta["rel_path"], meta["mime"], meta["bytes"], utils.now_iso()))
+                        (eid, "voice", meta["rel_path"], ctype or meta["mime"], meta["bytes"], utils.now_iso()))
     return {"id": cur.lastrowid, "rel_path": meta["rel_path"]}
 
 
@@ -570,8 +574,9 @@ def serve_media(mid: int):
     if not row:
         raise HTTPException(404, "media not found")
     try:
-        if (row["mime"] or "").startswith("video/"):
-            # 영상: FileResponse 스트리밍 + Range(206) — 대용량 파일 탐색(2026-12-16)
+        if (row["mime"] or "").startswith(("video/", "audio/")):
+            # 영상·음성: FileResponse 스트리밍 + Range(206) — 대용량 파일 탐색(2026-12-16)
+            # 음성은 녹음과 동일 경로로 <audio controls> 재생(파일 업로드 음성 포함)
             fp = utils.abs_path(row["rel_path"])
             if not fp.exists():
                 raise FileNotFoundError(row["rel_path"])
