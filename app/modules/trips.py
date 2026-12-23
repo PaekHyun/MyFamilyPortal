@@ -329,10 +329,13 @@ async def import_xlsx(file: UploadFile = File(...), trip_type: str = "auto", for
         from ..trip_xlsx_import import import_file
     except ImportError as e:
         raise HTTPException(503, f"서버에 openpyxl이 설치되어 있지 않아요 — 'pip install openpyxl' 후 서버 재시작 ({type(e).__name__})")
-    import tempfile, os
-    fd, tmp = tempfile.mkstemp(suffix=".xlsx")
+    import tempfile, os, shutil
+    # 임시 파일명이 그대로 '출처: 파일명'으로 저장되므로, 원본 파일명을 그대로 쓴다
+    # (mkstemp의 tmpXXXX.xlsx가 출처로 남던 문제 — 파서 trip_type 추정도 파일명 기반).
+    tmpdir = tempfile.mkdtemp(prefix="trip_import_")
+    tmp = os.path.join(tmpdir, utils.safe_name(file.filename or "import.xlsx"))
     try:
-        with os.fdopen(fd, "wb") as out:
+        with open(tmp, "wb") as out:
             while True:
                 chunk = await file.read(1 << 20)
                 if not chunk:
@@ -344,10 +347,7 @@ async def import_xlsx(file: UploadFile = File(...), trip_type: str = "auto", for
         except Exception as e:  # noqa: BLE001
             raise HTTPException(400, f"엑셀 파싱 실패 — {type(e).__name__}: {str(e)[:140]} (템플릿 형식인지 확인하세요)")
     finally:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
+        shutil.rmtree(tmpdir, ignore_errors=True)
 
 
 @router.get("/{tid}")
