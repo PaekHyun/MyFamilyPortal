@@ -122,8 +122,13 @@ def _classify(text: str) -> str:
 
 
 def _title_detail(raw) -> tuple[str, str | None, str | None]:
-    """셀 값 → (title, detail, place_link). 줄바꿈 기준 첫 줄=title, 나머지=detail."""
-    lines = [l.strip() for l in str(raw).split("\n") if l.strip() and l.strip() != "_x000D_"]
+    """셀 값 → (title, detail, place_link). 줄바꿈 기준 첫 줄=title, 나머지=detail.
+
+    Excel Alt+Enter 줄바꿈은 openpyxl이 '\\r' 또는 리터럴 '_x000D_'로 줄 수 있어
+    둘 다 실제 줄바꿈으로 정규화한다(이전엔 _x000D_가 제목에 그대로 남아 일정에 보였다).
+    """
+    s = str(raw).replace("_x000D_", "\n").replace("\r\n", "\n").replace("\r", "\n")
+    lines = [l.strip() for l in s.split("\n") if l.strip() and l.strip() != "_x000D_"]
     if not lines:
         return "", None, None
     full = "\n".join(lines)

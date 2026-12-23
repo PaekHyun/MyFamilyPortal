@@ -20,6 +20,7 @@ let ENVSEL = null;         // 선택한 단어 id
 let ENVBLIND = true;       // 단어 뜻 가리기
 let ENVBLINDX = 0;         // (예약)
 let ENPICMASK = true;      // 그림 모드: 영어·한글 글자 모자이크 가리기(기본 ON, 체크 해제하면 보임)
+let ENREADMASK = true;     // 따라읽기 모드: 번역(한글) 모자이크 가리기(그림 모드와 동일 방식)
 const LEVEL_HINT = { 1: "3~5단어", 2: "5~8단어", 3: "7~12단어", 4: "10~15단어", 5: "12~20단어" };   // 단계 힌트(1~5단계, 기본 프롬프트 기준)
 const koFs = () => Number(_cfg.en_ko_font_size) || 22;   // 번역(한글) 글자 크기 px (설정→영어에서 조절)
 const picCount = () => Math.max(1, Number(_cfg.pic_level_count) || 5);   // 사용 단계 수(설정→영어→그림 단계 프롬프트)
@@ -88,7 +89,8 @@ async function enPages(st) {
   const inBookIdx = Math.max(0, bookList.findIndex((x) => x.id === p.id));
   const bookName = (books.books.find((b) => b.id === p.book_id) || {}).name || "(책)";
   // 오른쪽 트리: 시리즈 > 책 > (펼치면 페이지 작은 썸네일)
-  const tree = series.series.map((s) => {
+  // 펼침/접힘은 트리 영역(#enTree)만 다시 그린다 — enLearn() 전체 재렌더(화면 깜빡임·썸네일 재로드 방지)
+  const renderTree = () => series.series.map((s) => {
     const bs = books.books.filter((b) => b.series_id === s.id).sort((x, y) => (x.name || "").localeCompare(y.name || ""));
     if (!bs.length) return "";
     const open = ENPLAYERS[s.id] !== false;
@@ -102,6 +104,18 @@ async function enPages(st) {
             <button class="ghost" data-go="${pg.id}" style="padding:1px 4px;text-align:left">${esc(pg.orig_name || ("p" + (pg.page_no || "")))}</button></div>`).join("") : "") + `</div>`;
       }).join("") : "") + `</div>`;
   }).join("");
+  const bindTree = () => {
+    const treeBox = $("#enTree"); if (!treeBox) return;
+    treeBox.querySelectorAll("button[data-src]").forEach((b) => b.onclick = () => {
+      const id = b.dataset.src; ENPLAYERS[id] = ENPLAYERS[id] === false ? true : false; treeBox.innerHTML = renderTree(); bindTree();
+    });
+    treeBox.querySelectorAll("[data-book]").forEach((b) => b.onclick = () => {
+      ENBOOKOPEN[b.dataset.book] = !ENBOOKOPEN[b.dataset.book]; treeBox.innerHTML = renderTree(); bindTree();
+    });
+    treeBox.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => {
+      const i2 = list.findIndex((x) => String(x.id) === String(b.dataset.go)); if (i2 >= 0) { ENPAGE = i2; enLearn(); }
+    });
+  };
   body.innerHTML = `
     <div class="en-study">
       <div>
@@ -122,6 +136,7 @@ async function enPages(st) {
               <select id="enLevel" style="width:96px">${Array.from({ length: picCount() }, (_, i) => i + 1).map((l) => `<option value="${l}" ${ENLEVEL === l ? "selected" : ""}>${l}단계</option>`).join("")}</select>
               <span class="muted">${LEVEL_HINT[ENLEVEL] || ""}</span>
               <label class="tag" style="margin-left:auto" title="체크하면 아래 영어·한글 글자가 모자이크로 가려집니다">🙈 <input type="checkbox" id="enPicMask" style="width:auto" ${ENPICMASK ? "checked" : ""}> 글자 가리기</label>` : ""}
+            ${ENMODE === "read" ? `<label class="tag" style="margin-left:auto" title="체크하면 아래 번역(한글)이 모자이크로 가려집니다">🙈 <input type="checkbox" id="enReadMask" style="width:auto" ${ENREADMASK ? "checked" : ""}> 번역 가리기</label>` : ""}
           </div>
           <div class="row" style="margin-top:8px">
             <button class="primary" id="enRecStart" ${recReady ? "" : "disabled"}>🎙 녹음 시작</button>
@@ -142,7 +157,7 @@ async function enPages(st) {
         <div class="card"><h3>게이미피케이션</h3>
           <div>${gam.all.map((g) => `<span class="tag">프로필 ${g.profile_id} · Lv.${g.level} · ${g.points}pt</span>`).join(" ") || "<span class='muted'>기록 없음</span>"}</div></div>
       </div>
-      <div class="card"><h3>📚 시리즈 / 책</h3>${tree || "<div class='muted'>자료가 없습니다.</div>"}</div>
+      <div class="card"><h3>📚 시리즈 / 책</h3><div id="enTree">${renderTree()}</div></div>
     </div>`;
   const stage = $("#enStage");
   const img = p.image_path ? `<img class="thumb" style="width:auto;max-width:100%;max-height:320px;height:auto;object-fit:contain" src="${API}/english/pages/${p.id}/image">` : "";
@@ -151,15 +166,10 @@ async function enPages(st) {
     loadPictureDesc(p, stage);
   } else {
     stage.innerHTML = img + `<div class="kid-cover" style="font-size:20px;line-height:${lhOf(_cfg.en_line_height)}">${nl2br(p.ocr_text || "(빈 페이지)")}</div>` +
-      `<div class="muted" style="margin-top:6px;font-size:${koFs()}px;line-height:${lhOf(_cfg.en_ko_line_height, 1.8)}">${nl2br(p.translation || "")}</div>`;
+      `<div id="enReadKo" class="muted" style="margin-top:6px;font-size:${koFs()}px;line-height:${lhOf(_cfg.en_ko_line_height, 1.8)}">${nl2br(p.translation || "")}</div>`;
+    applyReadMask();
   }
-  body.querySelectorAll("button[data-src]").forEach((b) => b.onclick = () => { const id = b.dataset.src; ENPLAYERS[id] = ENPLAYERS[id] === false ? true : false; enLearn(); });
-  body.querySelectorAll("[data-book]").forEach((b) => b.onclick = () => {
-    const bid = b.dataset.book;
-    const idx = list.findIndex((x) => String(x.book_id) === String(bid));
-    if (idx >= 0) { ENPAGE = idx; enLearn(); }
-  });
-  body.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => { const i2 = list.findIndex((x) => String(x.id) === String(b.dataset.go)); if (i2 >= 0) { ENPAGE = i2; enLearn(); } });
+  bindTree();
   $("#enPrev").onclick = () => {
     if (inBookIdx <= 0) { if (!_cfg.en_wrap_pages) return; ENPAGE = list.indexOf(bookList[bookList.length - 1]); }
     else ENPAGE = list.indexOf(bookList[inBookIdx - 1]);
@@ -199,6 +209,7 @@ async function enPages(st) {
   };
   if ($("#enLevel")) $("#enLevel").onchange = (ev) => { ENLEVEL = parseInt(ev.target.value, 10); enLearn(); };
   if ($("#enPicMask")) $("#enPicMask").onchange = (ev) => { ENPICMASK = ev.target.checked; applyPicMask(); };
+  if ($("#enReadMask")) $("#enReadMask").onchange = (ev) => { ENREADMASK = ev.target.checked; applyReadMask(); };
   // 제자리 3버튼 녹음(새창 없음): 시작 → (무음 3초 자동 정지 | ■ 정지) → 전송&분석(WAV 업로드)
   $("#enRecStart").onclick = async () => {
     if (ENREC) return;
@@ -454,6 +465,11 @@ async function loadPictureDesc(p, stage) {
 function applyPicMask() {
   const box = document.querySelector("#enPicText");
   if (box) box.classList.toggle("en-pic-mask", ENPICMASK);
+}
+// 따라읽기 모드: 번역(한글) 모자이크 가리기 토글(ENREADMASK — 체크박스 "번역 가리기")
+function applyReadMask() {
+  const box = document.querySelector("#enReadKo");
+  if (box) box.classList.toggle("en-pic-mask", ENREADMASK);
 }
 // ── 모드 C: 단어장 — 검색·저장·A/B/C 트리·단어 학습 ──
 async function enVocab(st) {

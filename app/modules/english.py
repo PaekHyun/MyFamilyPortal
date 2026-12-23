@@ -9,6 +9,7 @@ import asyncio
 import difflib
 import json
 import os
+import re
 import uuid
 
 import httpx
@@ -880,6 +881,29 @@ def _feedback_template(scores: dict, bad_words: list, source: str) -> str:
     return " ".join(parts)
 
 
+def _sanitize_feedback(text: str) -> str:
+    """LLM 피드백 후처리 — qwen이 섞는 한자·자기 수정 초안을 제거(2026-12-23).
+
+    프롬프트 규칙만으로 한자가 안 막혀(예: 没有出现 반복) 서버에서 직접 정제한다:
+    ① 구분선(---)으로 나눈 여러 초안이 있으면 마지막(최종) 버전만 유지
+    ② 한자(CJK 통합·확장·호환) 문자 제거 — 한글·영어·숫자는 그대로
+    ③ 남은 빈 줄·공백 정리
+    """
+    t = (text or "").strip()
+    if not t:
+        return t
+    # 구분선으로 나눈 초안 중 마지막 버전만
+    parts = [p.strip() for p in re.split(r"^\s*-{3,}\s*$", t, flags=re.MULTILINE) if p.strip()]
+    if parts:
+        t = parts[-1]
+    # 한자 제거(한글·영어는 유지)
+    t = re.sub(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]", "", t)
+    # 한자 제거로 생긴 이중 공백·빈 줄 정리
+    t = re.sub(r"[ \t]{2,}", " ", t)
+    t = re.sub(r"\n{3,}", "\n\n", t).strip()
+    return t
+
+
 def _llm_feedback(mode: str, reference: str, recognized: str, scores: dict, bad_words: list, source: str) -> tuple[str, str]:
     """아이 눈높이 한국어 피드백 — LLM(read 스코프) 생성, 실패 시 템플릿 폴백.
 
@@ -895,7 +919,7 @@ def _llm_feedback(mode: str, reference: str, recognized: str, scores: dict, bad_
             f"[연습 단어] {bad}")
     sys = settings.speak_feedback_prompt()
     try:
-        out = (llm._call(sys, user, "read") or "").strip()
+        out = _sanitize_feedback((llm._call(sys, user, "read") or "").strip())
         if out:
             return out[:600], (llm._last_call.get("engine") or "llm")
     except Exception as e:

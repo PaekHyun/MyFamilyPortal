@@ -142,13 +142,18 @@ def _prompt(term: str) -> tuple[str, str]:
 
 
 def _extract_json(text: str) -> dict:
-    """LLM 응답에서 JSON만 뽑아 파싱."""
+    """LLM 응답에서 JSON만 뽑아 파싱. 빈 응답·비JSON이면 원문 일부를 담은 예외로 진단 가능하게 한다."""
     t = (text or "").strip()
+    if not t:
+        raise ValueError("LLM 응답이 비어 있음(content 없음 — finish_reason·reasoning_content를 서버 로그에서 확인)")
     t = re.sub(r"^```(json)?|```$", "", t).strip()
     i, j = t.find("{"), t.rfind("}")
     if i >= 0 and j > i:
         t = t[i:j + 1]
-    return json.loads(t)
+    try:
+        return json.loads(t)
+    except Exception as e:
+        raise ValueError(f"JSON 파싱 실패: {e} | 원문: {text[:200]!r}") from e
 
 
 def _image_limits() -> tuple[int, int]:
@@ -205,10 +210,9 @@ def _data_uri(image_path: str) -> str | None:
         return None
 
 
-def _call_engine(c: dict, system: str, user: str, image_path: str | None = None) -> str:
+def _call_engine(c: dict, system: str, user: str, image_path: str | None = None, json_mode: bool = False) -> str:
     """단일 단계(설정 c)로 LLM 호출. image_path 가 있으면 비전(이미지 입력)으로 전송.
-
-    엔진/모델이 이미지를 미지원하면 예외를 올린다(조용한 텍스트 폴백 없음 — 그림 설명을 지어내게 되므로).
+    json_mode=True면 OpenAI 호환 서버에 response_format=json_object 강제(그림 설명 JSON 전용).
     호출부가 처리한다: 설정 연결 테스트는 비전 실패 시 텍스트 ping으로 연결성을 재검증한다.
     """
     eng = c["engine"]
@@ -237,13 +241,30 @@ def _call_engine(c: dict, system: str, user: str, image_path: str | None = None)
                                {"type": "image_url", "image_url": {"url": uri}}]
                 else:
                     content = system + "\n\n" + user
-                r = cli.post(f"{base.rstrip('/')}/chat/completions",
-                             headers=headers,
-                             json={"model": model, "temperature": 0.2, "max_tokens": max_tok,
-                                   "messages": ([{"role": "system", "content": system}] if uri else []) +
-                                               [{"role": "user", "content": content}]})
+                payload = {"model": model, "temperature": 0.2, "max_tokens": max_tok,
+                           "messages": ([{"role": "system", "content": system}] if uri else []) +
+                                       [{"role": "user", "content": content}]}
+                if json_mode:
+                    payload["response_format"] = {"type": "json_object"}   # JSON 강제(그림 설명)
+                r = cli.post(f"{base.rstrip('/')}/chat/completions", headers=headers, json=payload)
+                if r.status_code == 400 and json_mode:
+                    # 서버가 response_format 미지원(llama.cpp 구버전 등)이면 없이 1회 재시도
+                    print(f"[llm] response_format 거부(400) → 없이 재시도 ({eng}/{model})")
+                    payload.pop("response_format", None)
+                    r = cli.post(f"{base.rstrip('/')}/chat/completions", headers=headers, json=payload)
                 r.raise_for_status()
-                return r.json()["choices"][0]["message"]["content"]
+                try:
+                    data = r.json()
+                    choice = data["choices"][0]
+                    msg = choice.get("message") or {}
+                    content_out = msg.get("content")
+                    if not content_out and msg.get("reasoning_content"):
+                        # 추론 모델이 본문을 reasoning에만 둔 경우 — 비전 JSON은 본문 필수라 실패로 처리
+                        print(f"[llm] content 비어 있음, reasoning_content만 있음 (finish_reason={choice.get('finish_reason')})")
+                    return content_out or ""
+                except Exception as e:  # noqa: BLE001
+                    print(f"[llm] 응답 파싱 실패({eng}/{model}): {type(e).__name__} | 원문: {r.text[:300]!r}")
+                    raise
             if eng == "gemini":
                 model = model or "gemini-1.5-flash"
                 parts = [{"text": system + "\n\n" + user}]
@@ -253,7 +274,8 @@ def _call_engine(c: dict, system: str, user: str, image_path: str | None = None)
                 r = cli.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                              params={"key": c["api_key"]},
                              json={"contents": [{"parts": parts}],
-                                   "generationConfig": {"maxOutputTokens": max_tok}})
+                                   "generationConfig": {"maxOutputTokens": max_tok,
+                                                        **({"responseMimeType": "application/json"} if json_mode else {})}})
                 r.raise_for_status()
                 return r.json()["candidates"][0]["content"]["parts"][0]["text"]
             if eng == "ollama":
@@ -264,6 +286,7 @@ def _call_engine(c: dict, system: str, user: str, image_path: str | None = None)
                     msg = {"role": "user", "content": user, "images": [uri.split(",")[1]]}
                 r = cli.post(f"{base}/api/chat",
                              json={"model": model, "stream": False,
+                                   **({"format": "json"} if json_mode else {}),
                                    "options": {"num_predict": max_tok},
                                    "messages": [{"role": "system", "content": system}, msg]})
                 r.raise_for_status()
@@ -275,7 +298,7 @@ def _call_engine(c: dict, system: str, user: str, image_path: str | None = None)
     raise RuntimeError("지원하지 않는 LLM 엔진")
 
 
-def _call(system: str, user: str, scope: str = "common", image_path: str | None = None) -> str:
+def _call(system: str, user: str, scope: str = "common", image_path: str | None = None, json_mode: bool = False) -> str:
     """사용 가능한 단계를 1→2→3 순서로 시도. 모두 실패하면 마지막 예외를 올린다.
 
     scope='read'(따라읽기·번역) / 'picture'(그림 설명) — 용도별 설정, 없으면 공통 폴백.
@@ -295,7 +318,7 @@ def _call(system: str, user: str, scope: str = "common", image_path: str | None 
             continue
         tried.add(sig)
         try:
-            out = _call_engine(c, system, user, image_path=image_path)
+            out = _call_engine(c, system, user, image_path=image_path, json_mode=json_mode)
             _last_call.update(engine=c["engine"], stage=i, base=c.get("base_url") or "")
             if i > 1:
                 print(f"[llm] {i}단계({c['engine']}) 로 폴백 성공")
@@ -339,7 +362,7 @@ def describe_picture(base: str, level: int, image_path: str | None = None) -> di
     from .modules import settings as _st   # settings는 app.modules에 있음(app.settings 아님). settings→llm 최상위 상호-import 회피 → 함수 내부 import
     sys = _st.picture_prompt(level)   # 역할 + 단계별 지침 + 공통 규칙(설정→영어→그림 단계 프롬프트)
     try:
-        data = _extract_json(_call(sys, "Describe this picture.", "picture", image_path=image_path))
+        data = _extract_json(_call(sys, "Describe this picture.", "picture", image_path=image_path, json_mode=True))
         print(f"[describe] level={level} OK ({_last_call['engine']}, vision)")
         return {"ok": True, "text_en": data.get("text_en", ""), "text_ko": data.get("text_ko", "")}
     except Exception as ex:  # noqa: BLE001

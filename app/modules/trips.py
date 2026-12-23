@@ -317,6 +317,39 @@ def template_xlsx():
                     headers={"Content-Disposition": "attachment; filename=travel-template.xlsx"})
 
 
+@router.post("/import")
+async def import_xlsx(file: UploadFile = File(...), trip_type: str = "auto", force: bool = False):
+    """여행 일정 엑셀 파일 업로드 임포트(웹) — CLI(python -m app.trip_xlsx_import)와 동일 파서.
+
+    임시 파일로 저장 → import_file() → 삭제. trip_type: auto/domestic/overseas, force면 기존 xlsx 여행 재생성.
+    """
+    if not (file.filename or "").lower().endswith(".xlsx"):
+        raise HTTPException(400, "xlsx 파일만 업로드할 수 있어요")
+    try:
+        from ..trip_xlsx_import import import_file
+    except ImportError as e:
+        raise HTTPException(503, f"서버에 openpyxl이 설치되어 있지 않아요 — 'pip install openpyxl' 후 서버 재시작 ({type(e).__name__})")
+    import tempfile, os
+    fd, tmp = tempfile.mkstemp(suffix=".xlsx")
+    try:
+        with os.fdopen(fd, "wb") as out:
+            while True:
+                chunk = await file.read(1 << 20)
+                if not chunk:
+                    break
+                out.write(chunk)
+        try:
+            return import_file(tmp, trip_type=trip_type if trip_type in ("auto", "domestic", "overseas") else "auto",
+                               force=force)
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(400, f"엑셀 파싱 실패 — {type(e).__name__}: {str(e)[:140]} (템플릿 형식인지 확인하세요)")
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
 @router.get("/{tid}")
 def get_trip(tid: int):
     """여행 상세 — 기본정보 + 날짜별 일정(day_index 그룹) + 사진."""

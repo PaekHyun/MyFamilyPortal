@@ -68,6 +68,8 @@ async function viewTripList() {
         ${tabBtn("all", "전체")}${tabBtn("domestic", "국내")}${tabBtn("overseas", "해외")}
         <input class="grow" id="tpQ" placeholder="제목·지역·도시 검색" value="${esc(_st.q)}" style="max-width:280px" />
         <button class="ghost" id="tpTpl" style="margin:0">📥 엑셀 템플릿</button>
+        <button class="ghost" id="tpImportBtn" style="margin:0">📤 엑셀 업로드</button>
+        <input type="file" id="tpImportFile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none" />
       </div>
       <div class="muted" id="tpTplMsg" style="margin-top:6px"></div>
     </div>
@@ -110,6 +112,24 @@ async function viewTripList() {
     } catch (e) {
       msg.style.color = "var(--warn)";
       msg.textContent = `⚠ 템플릿 다운로드 실패 — ${e && e.message ? e.message : e}`;
+    }
+  };
+  // 엑셀 업로드 임포트 — 기존 CLI(python -m app.trip_xlsx_import)와 동일 파서(POST /trips/import)
+  $("#tpImportBtn").onclick = () => $("#tpImportFile").click();
+  $("#tpImportFile").onchange = async (ev) => {
+    const f = ev.target.files[0]; ev.target.value = "";
+    if (!f) return;
+    const msg = $("#tpTplMsg"); msg.style.color = "";
+    msg.textContent = "⏳ 엑셀 읽는 중…";
+    try {
+      const fd = new FormData(); fd.append("file", f);
+      const r = await api("/trips/import", { method: "POST", body: fd });
+      msg.style.color = "var(--ok)";
+      msg.textContent = `✅ 임포트 완료 — 신규 ${r.created}건 · 중복 건너뜀 ${r.skipped}건 · 일정 ${r.total_activities}개`;
+      viewTrips();
+    } catch (e) {
+      msg.style.color = "var(--warn)";
+      msg.textContent = `⚠ 엑셀 업로드 실패 — ${e && e.message ? e.message : e}`;
     }
   };
   const list = $("#tpList");
