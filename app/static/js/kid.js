@@ -114,13 +114,12 @@ async function openKid(id, draftDate) {
       <button class="ghost" id="kidX" title="닫기" style="padding:4px 10px">✕</button></div>
     <div class="imggrid" style="margin-top:10px">${groupHtml}</div>
     <div class="row" style="margin-top:8px">
-      <input type="file" accept="image/*,video/*" multiple id="kidImgs" style="flex:1" />
+      <input type="file" accept="image/*,video/*,audio/*" multiple id="kidImgs" style="flex:1" />
       <label class="muted" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="kidCrop" style="width:auto" ${_cfg.kid_crop_default ? "checked" : ""}> 원근 보정</label>
     </div>
     <textarea id="kidNote" placeholder="메모" style="margin-top:8px">${esc(e.note || "")}</textarea>
     <div class="row" style="margin-top:10px">
       <button class="ghost" id="kidRec">🎙 음성 녹음</button>
-      <input type="file" accept="audio/*,.webm,.ogg,.opus,.m4a,.aac,.flac" multiple id="kidAudio" title="음성 파일 업로드 (mp3·wav·m4a·webm·ogg·opus·aac·flac)" style="max-width:220px" />
       ${isNew ? "" : `<button class="ghost" id="kidDel" style="color:var(--warn)">삭제</button>`}
       <button class="primary" id="kidSave">${isNew ? "저장" : "저장"}</button>
       <button class="ghost" id="kidClose">닫기</button>
@@ -167,14 +166,22 @@ async function openKid(id, draftDate) {
     // 업로드 실패를 조용히 삼키지 않는다(2026-12-23) — 기존엔 예외가 화면에 안 뜨고 사진만 안 보였음.
     try {
       await save();   // 첨부 전에 일기 생성/저장
-      const fd = new FormData();
-      for (const f of ev.target.files) fd.append("files", f);
-      const cropOn = dlg.querySelector("#kidCrop").checked ? "true" : "false";
-      await api(`/diary-kid/entries/${id}/images?crop=${cropOn}`, { method: "POST", body: fd });
+      // 한 번에 고른 파일 중 음성(audio/*)은 녹음과 동일 경로(/voice, role='voice'),
+      // 사진·영상은 /images로 나눠 업로드 — 음성도 <audio> 재생기로 표시된다.
+      const isAudio = (f) => (f.type || "").startsWith("audio/") || /\.(webm|ogg|opus|m4a|aac|flac|mp3|wav)$/i.test(f.name || "");
+      const media = [...ev.target.files].filter((f) => !isAudio(f));
+      const audios = [...ev.target.files].filter(isAudio);
+      if (media.length) {
+        const fd = new FormData();
+        for (const f of media) fd.append("files", f);
+        const cropOn = dlg.querySelector("#kidCrop").checked ? "true" : "false";
+        await api(`/diary-kid/entries/${id}/images?crop=${cropOn}`, { method: "POST", body: fd });
+      }
+      for (const f of audios) await uploadVoice(`/diary-kid/entries/${id}/voice`, f, f.name);
       dlg.remove(); viewKid(); openKid(id);
     } catch (e) {
       ev.target.value = "";   // 같은 파일 재선택 가능하게 리셋
-      alert("사진 업로드에 실패했어요: " + ((e && e.message) || e) + "\n잠시 후 다시 시도하세요. (대형 사진은 업로드가 느릴 수 있어요)");
+      alert("파일 업로드에 실패했어요: " + ((e && e.message) || e) + "\n잠시 후 다시 시도하세요. (대형 파일은 업로드가 느릴 수 있어요)");
     }
   };
   // 사진 삭제: 즉시 삭제하지 않고 '삭제 예정' 토글 → 저장 시 반영. 대표그림 선택도 로컬 기록.
@@ -200,20 +207,6 @@ async function openKid(id, draftDate) {
     catch (e) { alert("삭제 실패: " + (e.message || e)); return; }
     dlg.remove(); viewKid(); openKid(id);
   });
-  dlg.querySelector("#kidAudio").onchange = async (ev) => {
-    if (!ev.target.files.length) return;
-    // 음성 파일은 /voice 엔드포인트(role='voice')로 — 녹음과 동일 경로로 <audio> 재생기 표시
-    try {
-      await save();   // 첨부 전에 일기 생성/저장
-      for (const f of ev.target.files) {
-        await uploadVoice(`/diary-kid/entries/${id}/voice`, f, f.name);
-      }
-      dlg.remove(); viewKid(); openKid(id);
-    } catch (e) {
-      ev.target.value = "";   // 같은 파일 재선택 가능하게 리셋
-      alert("음성 업로드에 실패했어요: " + ((e && e.message) || e) + "\n(mp3·wav·m4a·webm·ogg·opus·aac·flac 파일인지 확인하세요)");
-    }
-  };
   dlg.querySelector("#kidRec").onclick = async () => {
     const blob = await recordDialog();
     if (!blob) return;
