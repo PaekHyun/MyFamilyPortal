@@ -151,17 +151,56 @@ def _extract_json(text: str) -> dict:
     return json.loads(t)
 
 
+def _image_limits() -> tuple[int, int]:
+    """(다운스케일 최대 변 px, JPEG 품질) — 설정에서 매 호출 시 읽음. 최대 변 0 = 다운스케일 끔."""
+    try:
+        from .modules import settings as _st
+        return _st.llm_image_downscale(), _st.llm_image_quality()
+    except Exception:  # noqa: BLE001
+        return 1280, 85
+
+
+def _max_tokens(vision: bool) -> int:
+    """생성(출력) 토큰 상한 — 설정에서. 비전/텍스트 따로. runaway generation 방지(2026-12-23)."""
+    try:
+        from .modules import settings as _st
+        return _st.llm_max_vision_tokens() if vision else _st.llm_max_text_tokens()
+    except Exception:  # noqa: BLE001
+        return 512 if vision else 1024
+
+
 def _data_uri(image_path: str) -> str | None:
-    """로컬 이미지 파일 → data URI(base64). 없으면 None."""
+    """로컬 이미지 파일 → data URI(base64). 없으면 None.
+
+    다운스케일(설정→영어→이미지 다운스케일, 기본 최대 변 1280px)이 켜져 있으면 큰 이미지를
+    줄여 JPEG로 재인코딩한다 — 비전 호출 페이로드와 AI 서버의 이미지 토큰/메모리를 크게 줄인다
+    (2026-12-23, llama.cpp 서버 메모리 지속 증가 완화). 최대 변보다 작은 이미지는 원본 그대로.
+    """
     try:
         import os
         p = str(image_path)
         if not p or not os.path.isfile(p):
             return None
         ext = os.path.splitext(p)[1].lower().lstrip(".") or "jpeg"
+        raw = open(p, "rb").read()
+        max_side, quality = _image_limits()
+        if max_side and max_side > 0:
+            try:
+                import io
+                from PIL import Image, ImageOps
+                im = Image.open(io.BytesIO(raw))
+                w, h = im.size
+                if max(w, h) > max_side:
+                    im = ImageOps.exif_transpose(im)   # EXIF 회전 적용(세로 사진·폰 사진)
+                    scale = max_side / float(max(w, h))
+                    im = im.resize((max(1, int(w * scale)), max(1, int(h * scale))))
+                    buf = io.BytesIO()
+                    im.convert("RGB").save(buf, format="JPEG", quality=quality)
+                    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+            except Exception:  # noqa: BLE001
+                pass   # 다운스케일 실패(PIL 없음 등) → 원본 그대로 전송
         mime = "jpeg" if ext in ("jpg", "jpeg") else ("png" if ext == "png" else "webp" if ext == "webp" else "jpeg")
-        b64 = base64.b64encode(open(p, "rb").read()).decode("ascii")
-        return f"data:image/{mime};base64,{b64}"
+        return f"data:image/{mime};base64," + base64.b64encode(raw).decode("ascii")
     except Exception:  # noqa: BLE001
         return None
 
@@ -177,6 +216,7 @@ def _call_engine(c: dict, system: str, user: str, image_path: str | None = None)
     uri = _data_uri(image_path) if image_path else None
     t_text, t_vis = _timeouts()
     t = t_vis if uri else t_text
+    max_tok = _max_tokens(bool(uri))   # 생성(출력) 상한 — runaway generation 방지(2026-12-23)
     guard = _lang_guard()
     if guard:
         system = f"{system}\n\n{guard}" if (system or "").strip() else guard
@@ -199,7 +239,7 @@ def _call_engine(c: dict, system: str, user: str, image_path: str | None = None)
                     content = system + "\n\n" + user
                 r = cli.post(f"{base.rstrip('/')}/chat/completions",
                              headers=headers,
-                             json={"model": model, "temperature": 0.2,
+                             json={"model": model, "temperature": 0.2, "max_tokens": max_tok,
                                    "messages": ([{"role": "system", "content": system}] if uri else []) +
                                                [{"role": "user", "content": content}]})
                 r.raise_for_status()
@@ -212,7 +252,8 @@ def _call_engine(c: dict, system: str, user: str, image_path: str | None = None)
                     parts.append({"inline_data": {"mime_type": mime, "data": uri.split(",")[1]}})
                 r = cli.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                              params={"key": c["api_key"]},
-                             json={"contents": [{"parts": parts}]})
+                             json={"contents": [{"parts": parts}],
+                                   "generationConfig": {"maxOutputTokens": max_tok}})
                 r.raise_for_status()
                 return r.json()["candidates"][0]["content"]["parts"][0]["text"]
             if eng == "ollama":
@@ -223,6 +264,7 @@ def _call_engine(c: dict, system: str, user: str, image_path: str | None = None)
                     msg = {"role": "user", "content": user, "images": [uri.split(",")[1]]}
                 r = cli.post(f"{base}/api/chat",
                              json={"model": model, "stream": False,
+                                   "options": {"num_predict": max_tok},
                                    "messages": [{"role": "system", "content": system}, msg]})
                 r.raise_for_status()
                 return r.json()["message"]["content"]
@@ -245,7 +287,13 @@ def _call(system: str, user: str, scope: str = "common", image_path: str | None 
     if not stages:
         raise RuntimeError("LLM 미설정")
     last = None
+    tried: set = set()   # (engine, base_url, model) — 같은 서버 재시도 스톰 방지(2026-12-23)
     for i, c in enumerate(stages, 1):
+        sig = (c["engine"], c.get("base_url") or "", c.get("model") or "")
+        if sig in tried:
+            print(f"[llm] {i}단계({c['engine']}) 스킵 — 앞 순위와 동일 서버(base={sig[1] or '-'})")
+            continue
+        tried.add(sig)
         try:
             out = _call_engine(c, system, user, image_path=image_path)
             _last_call.update(engine=c["engine"], stage=i, base=c.get("base_url") or "")

@@ -60,6 +60,38 @@ def llm_timeout_vision() -> int:
     return _timeout("llm_timeout_vision")
 
 
+def _int_opt(key: str, default: int, lo: int, hi: int) -> int:
+    """정수 옵션 — lo~hi 클램프, 빈값·깨진값 → default."""
+    try:
+        v = int(float(_get(key) or ""))
+    except Exception:  # noqa: BLE001
+        return default
+    return max(lo, min(hi, v))
+
+
+# ── LLM 생성 토큰 상한 + 비전 이미지 다운스케일 (2026-12-23) ────────────────────────────
+# llama.cpp 등 로컬 AI 서버의 메모리 지속 증가 완화: ① max_tokens로 runaway generation 차단
+# ② 비전 이미지를 최대 변으로 줄여 페이로드·이미지 토큰·프리필 메모리 감소. llm.py가 매 호출 시 읽음.
+def llm_max_text_tokens() -> int:
+    """LLM 텍스트 호출 max_tokens(생성 상한). 기본 1024 — 번역·평가·피드백·단어장은 모두 1024 이내."""
+    return _int_opt("llm_max_text_tokens", 1024, 128, 8192)
+
+
+def llm_max_vision_tokens() -> int:
+    """LLM 비전 호출 max_tokens(생성 상한). 기본 512 — 그림 설명은 한 문장(~80토큰)이라 6배 여유."""
+    return _int_opt("llm_max_vision_tokens", 512, 64, 8192)
+
+
+def llm_image_downscale() -> int:
+    """비전 이미지 다운스케일 최대 변(px). 기본 1280 — 0이면 다운스케일 끔(원본 전송)."""
+    return _int_opt("llm_image_downscale", 1280, 0, 4096)
+
+
+def llm_image_quality() -> int:
+    """다운스케일 시 JPEG 품질(50~95). 기본 85 — 낮출수록 페이로드·서버 메모리 감소."""
+    return _int_opt("llm_image_quality", 85, 50, 95)
+
+
 # ── AI 출력 언어 규칙(한자 방지) + 말하기 피드백 프롬프트 (2026-12-22) ──────────────
 LANG_GUARD_DEFAULT = ("[출력 언어 규칙] 한국어로 쓸 때는 한글만 사용한다. "
                       "한자(중국어 문자, 간체·번체 포함)는 절대 섞지 않는다 — "
@@ -393,6 +425,8 @@ def get_settings():
             "read_trans_prompt": read_trans_prompt(), "pic_trans_prompt": pic_trans_prompt(),
             "trans_prompt_default": TRANS_PROMPT_DEFAULT,
             "llm_timeout_text": llm_timeout_text(), "llm_timeout_vision": llm_timeout_vision(),
+            "llm_max_text_tokens": llm_max_text_tokens(), "llm_max_vision_tokens": llm_max_vision_tokens(),
+            "llm_image_downscale": llm_image_downscale(), "llm_image_quality": llm_image_quality(),
             "llm_lang_guard": llm_lang_guard(), "lang_guard_default": LANG_GUARD_DEFAULT,
             "speak_fb_prompt": speak_feedback_prompt(), "speak_fb_prompt_default": SPEAK_FB_PROMPT_DEFAULT,
             "pic_defaults": {"role": PIC_ROLE_DEFAULT, "rules": PIC_RULES_DEFAULT,
@@ -542,6 +576,19 @@ def update_settings(payload: dict):
                 raise HTTPException(400, "AI 응답 대기시간은 숫자(10~600초)여야 합니다")
             if v < 10 or v > 600:
                 raise HTTPException(400, "AI 응답 대기시간은 10~600초여야 합니다")
+            _set(tk, str(v)); changed[tk] = v
+    # 생성 토큰 상한 + 비전 이미지 다운스케일(로컬 AI 서버 메모리 완화) — llm.py가 매 호출 시 읽음
+    for tk, lo, hi, msg in (("llm_max_text_tokens", 128, 8192, "텍스트 최대 토큰은 128~8192"),
+                            ("llm_max_vision_tokens", 64, 8192, "비전 최대 토큰은 64~8192"),
+                            ("llm_image_downscale", 0, 4096, "이미지 다운스케일은 0(끔)~4096px"),
+                            ("llm_image_quality", 50, 95, "이미지 JPEG 품질은 50~95")):
+        if tk in payload:
+            try:
+                v = int(float(payload[tk]))
+            except Exception:  # noqa: BLE001
+                raise HTTPException(400, f"{msg} — 숫자여야 합니다")
+            if v < lo or v > hi:
+                raise HTTPException(400, msg)
             _set(tk, str(v)); changed[tk] = v
     # AI 출력 언어 규칙(한자 방지) — 빈값 → 기본. 모든 LLM 호출 시스템 프롬프트 끝에 추가
     if "llm_lang_guard" in payload:

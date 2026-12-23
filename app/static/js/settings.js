@@ -203,6 +203,17 @@ export async function viewSettings() {
         <input id="setLlmToVision" type="number" min="10" max="600" step="10" value="${st.llm_timeout_vision || 60}" style="width:80px" />
         <span class="muted">비전(그림 설명)</span></div>
       <div class="muted" style="margin-top:4px">자료관리 등록(번역·그림 설명)·평가·피드백 등 AI 응답을 기다리는 시간(10~600초, 기본 60). 로컬 AI가 느리면 올리세요 — 이 시간을 넘기면 실패로 처리되고 다음 순위/템플릿으로 넘어갑니다.</div>
+      <div class="row" style="margin-top:10px"><span class="muted">이미지 다운스케일(최대 변)</span>
+        <input id="setImgDownscale" type="number" min="0" max="4096" step="64" value="${st.llm_image_downscale ?? 1280}" style="width:90px" />
+        <span class="muted">px (0=원본)</span>
+        <span class="muted">JPEG 품질</span>
+        <input id="setImgQuality" type="number" min="50" max="95" step="5" value="${st.llm_image_quality ?? 85}" style="width:80px" /></div>
+      <div class="row" style="margin-top:6px"><span class="muted">최대 토큰 — 텍스트</span>
+        <input id="setLlmMaxText" type="number" min="128" max="8192" step="128" value="${st.llm_max_text_tokens ?? 1024}" style="width:90px" />
+        <span class="muted">비전</span>
+        <input id="setLlmMaxVision" type="number" min="64" max="8192" step="64" value="${st.llm_max_vision_tokens ?? 512}" style="width:90px" /></div>
+      <div class="muted" style="margin-top:4px">그림 설명 등 <b>비전 호출</b>에 보내는 이미지를 최대 변 기준으로 줄여 AI 서버(llama.cpp)의 메모리·페이로드를 가볍게 합니다(기본 1280px, 0=원본 전송). <b>최대 토큰</b>은 AI가 생성(출력)할 토큰 상한 — 문장이 끝내지 않고 길게 뽑는 것을 막아 서버 메모리가 계속 늘어나는 것을 완화합니다. 그림 설명은 한 문장이라 비전 512면 충분합니다.</div>
+      <div class="muted" style="margin-top:2px">💡 다운스케일 해상도별 비전 최대 토큰 권장(컨텍스트 4096 기준·모델별 근사치): 768→512 · 1024→512 · 1280→512(기본) · 1536→384~512 · 2048→256~384. 해상도가 크면 이미지 토큰이 늘어나 생성에 쓸 자리가 줄므로 비전 토큰을 낮추거나 다운스케일을 낮추세요. 컨텍스트를 키우는 것은 KV 메모리 증가로 비추천 — 다운스케일이 메모리 친화적인 방법입니다.</div>
       <div class="row" style="margin-top:10px"><span class="muted" style="width:170px">AI 출력 언어 규칙(한자 방지)</span>
         <button class="ghost" id="setLangGuardReset">🔄 기본값</button></div>
       <div class="row" style="margin-top:4px"><textarea id="setLangGuard" class="grow" rows="3" placeholder="${esc(st.lang_guard_default || "")}">${esc(st.llm_lang_guard || "")}</textarea></div>
@@ -407,6 +418,11 @@ export async function viewSettings() {
       // AI 응답 대기시간·출력 언어 규칙(한자 방지)·말하기 피드백 프롬프트
       pl.llm_timeout_text = parseInt($("#setLlmToText").value, 10) || 60;
       pl.llm_timeout_vision = parseInt($("#setLlmToVision").value, 10) || 60;
+      // 생성 토큰 상한 + 비전 이미지 다운스케일(로컬 AI 서버 메모리 완화)
+      pl.llm_image_downscale = parseInt($("#setImgDownscale").value, 10) || 0;
+      pl.llm_image_quality = parseInt($("#setImgQuality").value, 10) || 85;
+      pl.llm_max_text_tokens = parseInt($("#setLlmMaxText").value, 10) || 1024;
+      pl.llm_max_vision_tokens = parseInt($("#setLlmMaxVision").value, 10) || 512;
       pl.llm_lang_guard = $("#setLangGuard").value;
       pl.speak_fb_prompt = $("#setSpeakFb").value;
       // LLM(현재 용도 탭의 1·2·3순위)
