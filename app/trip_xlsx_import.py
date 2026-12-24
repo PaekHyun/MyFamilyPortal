@@ -184,12 +184,10 @@ def _extract_activities(rows, grid) -> list[dict]:
     col_to_date, time_col, hdr_ri = grid["col_to_date"], grid["time_col"], grid["hdr_ri"]
     date_cols = sorted(col_to_date)
     day_idx = {ci: i + 1 for i, ci in enumerate(date_cols)}
-    # 하단 맛집·숙소 구역은 일정이 아니다 — 헤더 이후 행 제외
-    stop_ri = len(rows)
-    for ri, r in enumerate(rows):
-        if r and _clean(r[0]) in ("맛집", "숙소"):
-            stop_ri = ri
-            break
+    # 하단 구역(헤더 행 '준비물'부터)은 일정이 아니다 — 제외
+    stop_ri = _find_bottom_header(rows)
+    if stop_ri is None:
+        stop_ri = len(rows)
     acts, order = [], 0
     for ri in range(hdr_ri + 1, stop_ri):
         row = rows[ri]
@@ -236,41 +234,44 @@ def _extract_weather(rows, grid) -> dict[str, str]:
     return out
 
 
-def _extract_checklist(rows) -> list[str]:
-    """일정표 시트 하단의 '준비물' 구역 파싱 → 항목 리스트.
+def _find_bottom_header(rows) -> int | None:
+    """하단 구역 헤더 행(A열 '준비물') 인덱스. 열 위치 기준 파싱의 기준점."""
+    for ri, row in enumerate(rows):
+        if row and _clean(row[0]).startswith("준비물"):
+            return ri
+    return None
 
-    A열(첫 열)이 '준비물'로 시작하는 행을 마커로, 그 아래 A열 값들을 항목으로 수집한다.
-    날짜·시간이 있는 그리드 행이 다시 나타나면 중단한다(안전장치).
-    """
-    out, on = [], False
-    for row in rows:
+
+def _extract_checklist(rows) -> list[str]:
+    """하단 구역 A열(준비물) 파싱 → 항목 리스트. 헤더 행 아래 A열 값이 있는 행을 수집한다."""
+    hdr = _find_bottom_header(rows)
+    if hdr is None:
+        return []
+    out = []
+    for row in rows[hdr + 1:]:
         first = _clean(row[0]) if row else ""
-        if not on:
-            if first.startswith("준비물"):
-                on = True
-            continue
-        if first in ("맛집", "숙소") or _is_date(first, None):
+        if not first:
             break
-        if first and not any(_is_date(v, None) or _is_time(v) for v in row[1:]):
-            out.append(first[:80])
+        out.append(first[:80])
     return out
 
 
 def _extract_places(rows, year: int | None) -> list[dict]:
-    """일정표 하단 '맛집'·'숙소' 구역(2열: 날짜 | 장소) 파싱 → [{kind, date, title, ...}].
+    """하단 구역 열 위치 기준 파싱 → [{kind, date, title, ...}].
 
-    헤더 행(A열 '맛집'/'숙소') 아래 행들을 수집한다. 시간은 없고 날짜만 쓴다.
-    장소 셀은 _title_detail 규칙(첫 줄=제목, 링크·요금 추출)을 재사용한다.
+    헤더 행 아래: B·C열 = 맛집(날짜 | 이름), D·E열 = 숙소(날짜 | 이름).
+    열 위치만으로 구분하므로 이름이 '맛집'·'숙소'여도 문제없다. 시간은 쓰지 않는다.
     """
-    out, kind = [], None
-    for row in rows:
-        first = _clean(row[0]) if row else ""
-        if first in ("맛집", "숙소"):
-            kind = "food" if first == "맛집" else "stay"
-            continue
-        if kind and len(row) > 1:
-            dt = _is_date(row[0], year)
-            title, detail, link, price = _title_detail(row[1]) if row[1] is not None else ("", None, None, None)
+    hdr = _find_bottom_header(rows)
+    if hdr is None:
+        return []
+    out = []
+    for row in rows[hdr + 1:]:
+        for kind, date_ci, name_ci in (("food", 1, 2), ("stay", 3, 4)):
+            if len(row) <= name_ci or row[date_ci] is None or row[name_ci] is None:
+                continue
+            dt = _is_date(row[date_ci], year)
+            title, detail, link, price = _title_detail(row[name_ci])
             if dt and title:
                 out.append({"kind": kind, "date": dt.isoformat(), "title": title,
                             "detail": detail, "place_link": link, "price": price, "sort_order": len(out)})

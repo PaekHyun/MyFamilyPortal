@@ -42,10 +42,12 @@ def _usage_sheet(wb) -> None:
         "   · 둘째 줄 이후 = 메모, 네이버/카카오 지도 링크(https://...), 요금(예: 5,000원) 등",
         "   · 카테고리는 내용에서 자동 추정해요(숙소>이동>식사>관람) — 나중에 여행 탭에서 수정 가능.",
         "",
-        "4) 준비물·맛집·숙소 — 일정표 시트 맨 아래 구역에 적어요(여행마다 다름):",
-        "   · '준비물': A열에 항목 한 줄씩 → 그 여행의 체크리스트로 등록.",
-        "   · '맛집'·'숙소': 2열 구성 — A열 날짜(예: 3월 1일), B열 장소(첫 줄=이름, 둘째 줄=메모·지도 링크·요금). 시간은 쓰지 않아요.",
-        "   · 맛집·숙소는 일정 그리드에서 자동 분류하지 않고, 이 구역에만 따로 적어요.",
+        "4) 준비물·맛집·숙소 — 일정표 맨 아래 헤더 행(예: 23행) 아래를 열별로 적어요(여행마다 다름):",
+        "   · A열 = 준비물: 항목을 한 줄씩 → 그 여행의 체크리스트로 등록.",
+        "   · B·C열 = 맛집: B열 날짜(예: 3월 1일), C열 이름(첫 줄=이름, 둘째 줄=메모·지도 링크·요금).",
+        "   · D·E열 = 숙소: D열 날짜, E열 이름.",
+        "   · 구분은 열 위치 기준이라 식당·숙소 이름이 '맛집'·'숙소'여도 괜찮아요. 시간은 쓰지 않아요.",
+        "   · 맛집·숙소는 일정 그리드에서 자동 분류하지 않고 이 구역에만 따로 적어요.",
         "",
         "5) 업로드 — 포털 여행 탭… 임포터 실행: python -m app.trip_xlsx_import <파일경로>",
         "   · 같은 시트를 다시 넣어도 중복 등록되지 않아요(멱등).",
@@ -83,28 +85,24 @@ def build_template_bytes() -> bytes:
     # 예시 활동 2개(형식 시연 — 업로드 전 지우라고 사용법에 안내)
     ws.cell(row=3, column=2, value="김포공항 출발\nKTX/비행기 예약 확인")     # 09:00 × 3월 1일
     ws.cell(row=4, column=3, value="성산일출봉\nhttps://naver.me/example\n성인 5,000원")  # 10:00 × 3월 2일
-    # 하단 구역 — 일정표(시간 행) 아래에 빈 행 두고 '준비물'·'맛집'·'숙소'를 시트 안에 넣는다.
-    # 여행마다 준비물·맛집·숙소가 달라서 시트별(여행별)로 작성하는 방식.
+    # 하단 구역 — 일정표 아래 빈 행 1개 뒤 헤더 행(예: 23행)에 열별로 구분한다.
+    #   A열 = 준비물(항목) / B·C열 = 맛집(날짜 | 이름) / D·E열 = 숙소(날짜 | 이름)
+    # 열 위치만으로 구분하므로 이름이 '맛집'·'숙소'여도 문제없다. 시간은 쓰지 않는다.
     base_row = 2 + len(_TIMES) + 1
-    hc = ws.cell(row=base_row, column=1, value="준비물")
-    hc.font = Font(bold=True); hc.fill = _HDR_FILL
+    for ci, label in ((1, "준비물"), (2, "날짜"), (3, "맛집"), (4, "날짜"), (5, "숙소")):
+        hc = ws.cell(row=base_row, column=ci, value=label)
+        hc.font = Font(bold=True); hc.fill = _HDR_FILL
+        hc.alignment = Alignment(horizontal="center")
+    ws.column_dimensions["D"].width = 12
+    ws.column_dimensions["E"].width = 28
     for i, item in enumerate(["여권·신분증", "충전기", "여행자 보험 확인", "간식·물"], start=base_row + 1):
         ws.cell(row=i, column=1, value=item)
-    # 맛집·숙소: 2열(날짜 | 장소). 시간 없음.
-    def _place_block(header, rows, start_row):
-        hc2 = ws.cell(row=start_row, column=1, value=header)
-        hc2.font = Font(bold=True); hc2.fill = _HDR_FILL
-        for j, (dte, txt) in enumerate(rows, start=start_row + 1):
-            ws.cell(row=j, column=1, value=dte)
-            ws.cell(row=j, column=2, value=txt)
-        return start_row + len(rows)
-    nxt = _place_block("맛집", [
-        ("3월 1일", "흑돼지 식당\nhttps://naver.me/example\n1인 15,000원"),
-        ("3월 2일", "성산 카페"),
-    ], base_row + 6)
-    _place_block("숙소", [
-        ("3월 1일", "제주 호텔\nhttps://naver.me/hotel\n1박 120,000원"),
-    ], nxt + 1)
+    ws.cell(row=base_row + 1, column=2, value="3월 1일")
+    ws.cell(row=base_row + 1, column=3, value="흑돼지 식당\nhttps://naver.me/example\n1인 15,000원")
+    ws.cell(row=base_row + 2, column=2, value="3월 2일")
+    ws.cell(row=base_row + 2, column=3, value="성산 카페")
+    ws.cell(row=base_row + 1, column=4, value="3월 1일")
+    ws.cell(row=base_row + 1, column=5, value="제주 호텔\nhttps://naver.me/hotel\n1박 120,000원")
     _usage_sheet(wb)
     buf = io.BytesIO()
     wb.save(buf)

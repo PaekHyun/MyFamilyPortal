@@ -417,26 +417,31 @@ async function viewTripDetail(tid) {
     <div class="card" style="margin-bottom:14px">
       <h3 style="margin:0">🍽 맛집 <span class="muted" style="font-weight:400">(${t.restaurants.length}곳)</span></h3>
       <div style="margin-top:8px">${t.restaurants.map((a) => `<div class="tp-act"><div class="row" style="gap:8px"><span class="muted">${esc(a.date || "")} ${esc(a.time_slot || "")}</span><b>${esc(a.title)}</b>${a.price ? `<span class="tag">${won(a.price)}</span>` : ""}${a.place_link ? `<a href="${esc(a.place_link)}" target="_blank" rel="noopener" style="font-size:13px">🗺 지도</a>` : ""}</div>${a.detail ? `<div class="muted" style="margin-top:2px;white-space:pre-wrap">${nl2br(a.detail)}</div>` : ""}<button class="ghost" data-place-del="${a.id}" style="padding:1px 7px;color:var(--warn);margin-left:auto">✕</button></div>`).join("") || `<div class="muted">아직 없어요 — 아래에서 추가해 보세요.</div>`}</div>
-    </div>
-      <div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap">
+      <div style="border-top:1px dashed var(--border);margin-top:14px;padding-top:12px">
+        <div class="muted" style="margin-bottom:8px;font-weight:700">➕ 새 맛집 추가</div>
+      <div class="row" style="gap:6px;margin-top:0;flex-wrap:wrap">
         <input type="date" data-place-date="food" style="width:150px" />
         <input data-place-title="food" placeholder="맛집 이름 *" class="grow" style="min-width:140px" />
         <input data-place-link="food" placeholder="지도 링크 (선택)" class="grow" style="min-width:140px" />
         <input type="number" min="0" data-place-price="food" placeholder="가격(원)" style="width:110px" />
         <button class="primary" data-place-add="food" style="padding:5px 12px">+ 추가</button>
       </div>
+      </div>
+    </div>
     <div class="card" style="margin-bottom:14px">
       <h3 style="margin:0">🏨 숙소 <span class="muted" style="font-weight:400">(${t.stays.length}곳)</span></h3>
       <div style="margin-top:8px">${t.stays.map((a) => `<div class="tp-act"><div class="row" style="gap:8px"><span class="muted">${esc(a.date || "")} ${esc(a.time_slot || "")}</span><b>${esc(a.title)}</b>${a.price ? `<span class="tag">${won(a.price)}</span>` : ""}${a.place_link ? `<a href="${esc(a.place_link)}" target="_blank" rel="noopener" style="font-size:13px">🗺 지도</a>` : ""}</div>${a.detail ? `<div class="muted" style="margin-top:2px;white-space:pre-wrap">${nl2br(a.detail)}</div>` : ""}<button class="ghost" data-place-del="${a.id}" style="padding:1px 7px;color:var(--warn);margin-left:auto">✕</button></div>`).join("") || `<div class="muted">아직 없어요 — 아래에서 추가해 보세요.</div>`}</div>
-    </div>
-      <div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap">
+      <div style="border-top:1px dashed var(--border);margin-top:14px;padding-top:12px">
+        <div class="muted" style="margin-bottom:8px;font-weight:700">➕ 새 숙소 추가</div>
+      <div class="row" style="gap:6px;margin-top:0;flex-wrap:wrap">
         <input type="date" data-place-date="stay" style="width:150px" />
         <input data-place-title="stay" placeholder="숙소 이름 *" class="grow" style="min-width:140px" />
         <input data-place-link="stay" placeholder="지도 링크 (선택)" class="grow" style="min-width:140px" />
         <input type="number" min="0" data-place-price="stay" placeholder="가격(원)" style="width:110px" />
         <button class="primary" data-place-add="stay" style="padding:5px 12px">+ 추가</button>
       </div>
-    <div class="card" style="margin-bottom:14px">
+      </div>
+    </div>    <div class="card" style="margin-bottom:14px">
       <div class="row" style="justify-content:space-between">
         <h3 style="margin:0">🎒 준비물 체크리스트 <span class="muted" style="font-weight:400" id="tpCkCount">(${(t.checklist || []).filter((c) => c.done).length}/${(t.checklist || []).length})</span></h3>
         <span class="row" style="gap:6px"><input class="grow" id="tpCkNew" placeholder="항목 추가" style="width:160px" /><button class="primary" id="tpCkAdd" style="padding:5px 12px">+ 추가</button></span>
