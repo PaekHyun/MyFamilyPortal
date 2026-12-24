@@ -184,8 +184,14 @@ def _extract_activities(rows, grid) -> list[dict]:
     col_to_date, time_col, hdr_ri = grid["col_to_date"], grid["time_col"], grid["hdr_ri"]
     date_cols = sorted(col_to_date)
     day_idx = {ci: i + 1 for i, ci in enumerate(date_cols)}
+    # 하단 맛집·숙소 구역은 일정이 아니다 — 헤더 이후 행 제외
+    stop_ri = len(rows)
+    for ri, r in enumerate(rows):
+        if r and _clean(r[0]) in ("맛집", "숙소"):
+            stop_ri = ri
+            break
     acts, order = [], 0
-    for ri in range(hdr_ri + 1, len(rows)):
+    for ri in range(hdr_ri + 1, stop_ri):
         row = rows[ri]
         ts = _is_time(row[time_col]) if (time_col is not None and time_col < len(row)) else None
         for ci in date_cols:
@@ -243,8 +249,31 @@ def _extract_checklist(rows) -> list[str]:
             if first.startswith("준비물"):
                 on = True
             continue
+        if first in ("맛집", "숙소") or _is_date(first, None):
+            break
         if first and not any(_is_date(v, None) or _is_time(v) for v in row[1:]):
             out.append(first[:80])
+    return out
+
+
+def _extract_places(rows, year: int | None) -> list[dict]:
+    """일정표 하단 '맛집'·'숙소' 구역(2열: 날짜 | 장소) 파싱 → [{kind, date, title, ...}].
+
+    헤더 행(A열 '맛집'/'숙소') 아래 행들을 수집한다. 시간은 없고 날짜만 쓴다.
+    장소 셀은 _title_detail 규칙(첫 줄=제목, 링크·요금 추출)을 재사용한다.
+    """
+    out, kind = [], None
+    for row in rows:
+        first = _clean(row[0]) if row else ""
+        if first in ("맛집", "숙소"):
+            kind = "food" if first == "맛집" else "stay"
+            continue
+        if kind and len(row) > 1:
+            dt = _is_date(row[0], year)
+            title, detail, link, price = _title_detail(row[1]) if row[1] is not None else ("", None, None, None)
+            if dt and title:
+                out.append({"kind": kind, "date": dt.isoformat(), "title": title,
+                            "detail": detail, "place_link": link, "price": price, "sort_order": len(out)})
     return out
 
 
@@ -322,6 +351,11 @@ def _register_trip(trip: dict, force: bool = False) -> tuple[str, int | None]:
         tid = cur.lastrowid
         for d, w in (trip.get("weather") or {}).items():
             c.execute("INSERT OR REPLACE INTO trip_weather(trip_id, date, weather) VALUES (?,?,?)", (tid, d, w))
+        for i, pl in enumerate(trip.get("places") or []):
+            c.execute("INSERT INTO trip_places(trip_id, kind, date, title, detail, place_link, price, sort_order, created_at) "
+                      "VALUES (?,?,?,?,?,?,?,?,?)",
+                      (tid, pl["kind"], pl["date"], pl["title"], pl.get("detail"), pl.get("place_link"),
+                       pl.get("price"), pl.get("sort_order", i), utils.now_iso()))
         for i, label in enumerate(trip.get("checklist") or []):
             c.execute("INSERT INTO trip_checklist(trip_id, label, done, sort_order, created_at) VALUES (?,?,?,?,?)",
                       (tid, label, 0, i, utils.now_iso()))
@@ -389,7 +423,7 @@ def parse_domestic(path: str | Path) -> list[dict]:
             "regions": _regions_from_cities(cities), "cities": cities,
             "members": [], "notes": f"출처: {Path(path).name} · 시트 '{ws.title}'",
             "activities": acts, "weather": _extract_weather(rows, grid) if grid else {},
-            "checklist": _extract_checklist(rows),
+            "checklist": _extract_checklist(rows), "places": _extract_places(rows, year),
         })
     wb.close()
     return trips
@@ -426,6 +460,7 @@ def parse_overseas(path: str | Path, title: str = "파리 여행") -> dict:
         "trip_type": "overseas", "regions": "해외", "cities": cities,
         "members": [], "notes": f"출처: {path.name}", "activities": acts,
         "weather": _extract_weather(rows, grid) if grid else {}, "checklist": checklist,
+        "places": _extract_places(rows, year),
     }
 
 

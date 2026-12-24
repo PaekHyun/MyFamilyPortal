@@ -405,6 +405,21 @@ CREATE TABLE IF NOT EXISTS trip_weather (
     PRIMARY KEY (trip_id, date)
 );
 
+-- 맛집·숙소 전용 기록(일정 그리드와 별개 구역). 시간은 없고 날짜만.
+CREATE TABLE IF NOT EXISTS trip_places (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    trip_id    INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL CHECK (kind IN ('food','stay')),
+    date       TEXT NOT NULL,
+    title      TEXT NOT NULL,
+    detail     TEXT,
+    place_link TEXT,
+    price      INTEGER,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_places_trip ON trip_places(trip_id);
+
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER);
 """
 

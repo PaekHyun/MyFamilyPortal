@@ -255,7 +255,7 @@ def stats():
         "total_trips": total, "domestic": domestic, "overseas": overseas,
         "total_city_visits": total_visits, "distinct_cities": len(visits),
         "by_year": dict(sorted(by_year.items())), "by_region": dict(sorted(by_region.items(), key=lambda kv: -kv[1])),
-        "top_cities": [{"city": c, "count": n} for c, n in top_cities],
+        "top_cities": [{"city": c, "count": _visit_count(visits, c)} for c, _ in top_cities],
         "total_cost": total_cost, "by_category": by_category,
     }
 
@@ -426,9 +426,11 @@ def get_trip(tid: int):
     trip["days"] = list(days.values())
     trip["activities"] = acts
     trip["photos"] = photos
-    # 맛집(1)·숙소(4): 카테고리별 일정에서 파생 — 별도 테이블 불필요
-    trip["restaurants"] = [a for a in acts if a.get("category") == "food"]
-    trip["stays"] = [a for a in acts if a.get("category") == "stay"]
+    # 맛집(1)·숙소(4): 전용 구역(trip_places)에서 — 일정 그리드 자동 분류는 쓰지 않는다
+    _places = [dict(p) for p in db.query(
+        "SELECT * FROM trip_places WHERE trip_id=? ORDER BY date, sort_order, id", (tid,))]
+    trip["restaurants"] = [p for p in _places if p["kind"] == "food"]
+    trip["stays"] = [p for p in _places if p["kind"] == "stay"]
     # 경비(2): 카테고리별 price 합계 + 일정 합계
     by_cat: dict = {}
     for a in acts:
@@ -690,6 +692,33 @@ def toggle_checklist(cid: int, payload: dict):
 def delete_checklist(cid: int):
     with db.tx() as c:
         c.execute("DELETE FROM trip_checklist WHERE id=?", (cid,))
+    return {"ok": True}
+
+
+@router.post("/{tid}/places")
+def add_place(tid: int, payload: dict):
+    """맛집·숙소 전용 항목 추가(날짜 필수, 시간 없음)."""
+    if not db.query_one("SELECT id FROM trips WHERE id=?", (tid,)):
+        raise HTTPException(404, "여행을 찾을 수 없습니다")
+    kind = payload.get("kind")
+    if kind not in ("food", "stay"):
+        raise HTTPException(400, "kind는 food 또는 stay")
+    title = (payload.get("title") or "").strip()
+    if not title or not payload.get("date"):
+        raise HTTPException(400, "제목과 날짜를 입력하세요")
+    nxt = (db.query_one("SELECT COALESCE(MAX(sort_order),-1)+1 AS n FROM trip_places WHERE trip_id=?", (tid,)) or {})["n"]
+    with db.tx() as c:
+        c.execute("INSERT INTO trip_places(trip_id, kind, date, title, detail, place_link, price, sort_order, created_at) "
+                  "VALUES (?,?,?,?,?,?,?,?,?)",
+                  (tid, kind, payload["date"], title, payload.get("detail"), payload.get("place_link"),
+                   payload.get("price"), nxt, utils.now_iso()))
+    return {"ok": True}
+
+
+@router.delete("/places/{pid}")
+def delete_place(pid: int):
+    with db.tx() as c:
+        c.execute("DELETE FROM trip_places WHERE id=?", (pid,))
     return {"ok": True}
 
 

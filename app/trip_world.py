@@ -86,8 +86,18 @@ def build(topo) -> str:
                 ring = simplify(stitch(ring_refs, arcs))
                 if len(ring) < 3:
                     continue
-                d = "M" + " L".join(f"{(lng + 180) / 360 * W:.1f} {(90 - lat) / 180 * H:.1f}" for lng, lat in ring) + " Z"
-                parts.append(f'<path d="{d}"/>')
+                # 경도 ±180 경계(안티메리디안)를 가로지르는 구간은 경로를 끊어
+                # 지도 전체를 가로지르는 직선(스트릭)이 생기지 않게 한다.
+                segs, cur = [], []
+                for lng, lat in ring:
+                    if cur and abs(lng - cur[-1][0]) > 180:
+                        segs.append(cur); cur = []
+                    cur.append((lng, lat))
+                if cur: segs.append(cur)
+                for seg in segs:
+                    if len(seg) < 2: continue
+                    dd = "M" + " L".join(f"{(lng + 180) / 360 * W:.1f} {(90 - lat) / 180 * H:.1f}" for lng, lat in seg)
+                    parts.append(f'<path d="{dd}"/>')
     parts.append("</svg>")
     return "\n".join(parts)
 

@@ -216,6 +216,9 @@ export async function renderTripMap(box, preloaded, onPick, scope) {
       byExact[c.name] = (byExact[c.name] || 0) + c.count;
       const b = baseName(c.name); byBase[b] = (byBase[b] || 0) + c.count;
     }
+    // 제주: 제주시·서귀포시를 구분하지 않고 제주도 전체를 방문으로 표시
+    const jejuCount = Math.max(byBase["제주"] || 0, byExact["제주시"] || 0, byExact["서귀포시"] || 0);
+    if (jejuCount > 0) { byExact["제주시"] = jejuCount; byExact["서귀포시"] = jejuCount; byBase["제주"] = jejuCount; }
     const holder = el(`<div class="tp-map-holder"></div>`);
     holder.innerHTML = svgText;
     const svg = holder.querySelector("svg");
@@ -226,7 +229,26 @@ export async function renderTripMap(box, preloaded, onPick, scope) {
       if (n > 0) { pp.style.fill = mapColor(n); if (onPick) { pp.style.cursor = "pointer"; pp.onclick = () => onPick(pp.dataset.unit); } }
     });
     const findAnchor = (name) => units[name] || Object.entries(units).find(([u]) => baseName(u) === baseName(name))?.[1];
+    const pinnedJeju = { done: false };
     for (const c of visited("domestic")) {
+      if (baseName(c.name) === "제주") {
+        if (pinnedJeju.done) continue;
+        pinnedJeju.done = true;
+        const a = findAnchor("제주시"); if (!a) continue;
+        const g = document.createElementNS(NS, "g");
+        const dot = document.createElementNS(NS, "circle");
+        dot.setAttribute("cx", a.cx); dot.setAttribute("cy", a.cy); dot.setAttribute("r", 5);
+        dot.setAttribute("fill", "#d9534f"); dot.setAttribute("stroke", "#fff"); dot.setAttribute("stroke-width", "1.5");
+        const tx = document.createElementNS(NS, "text");
+        tx.setAttribute("x", a.cx + 8); tx.setAttribute("y", a.cy + 4);
+        tx.setAttribute("font-size", "11"); tx.setAttribute("font-weight", "700"); tx.setAttribute("fill", "#5d4037");
+        tx.setAttribute("style", "paint-order:stroke;stroke:#fffdf9;stroke-width:3px");
+        tx.textContent = "제주 " + c.count;
+        g.appendChild(dot); g.appendChild(tx);
+        if (onPick) { g.style.cursor = "pointer"; g.onclick = () => onPick("제주"); }
+        svg.appendChild(g);
+        continue;
+      }
       const a = findAnchor(c.name); if (!a) continue;
       const g = document.createElementNS(NS, "g");
       const dot = document.createElementNS(NS, "circle");
@@ -258,8 +280,8 @@ export async function renderTripMap(box, preloaded, onPick, scope) {
       if (c.lat == null || c.lng == null) continue;
       const g = document.createElementNS(NS, "g");
       const dot = document.createElementNS(NS, "circle");
-      dot.setAttribute("cx", px(c.lng)); dot.setAttribute("cy", py(c.lat)); dot.setAttribute("r", 7);
-      dot.setAttribute("fill", mapColor(c.count)); dot.setAttribute("stroke", "#d9534f"); dot.setAttribute("stroke-width", "1.5");
+      dot.setAttribute("cx", px(c.lng)); dot.setAttribute("cy", py(c.lat)); dot.setAttribute("r", 8);
+      dot.setAttribute("fill", "#d9534f"); dot.setAttribute("stroke", "#fff"); dot.setAttribute("stroke-width", "1.5");
       const tx = document.createElementNS(NS, "text");
       tx.setAttribute("x", px(c.lng) + 10); tx.setAttribute("y", py(c.lat) + 4);
       tx.setAttribute("font-size", "15"); tx.setAttribute("font-weight", "700"); tx.setAttribute("fill", "#5d4037");
@@ -392,14 +414,28 @@ async function viewTripDetail(tid) {
       </div>
       <div style="margin-top:8px">${costBars(t.cost_by_category)}</div>
     </div>
-    ${(t.restaurants || []).length ? `<div class="card" style="margin-bottom:14px">
+    <div class="card" style="margin-bottom:14px">
       <h3 style="margin:0">🍽 맛집 <span class="muted" style="font-weight:400">(${t.restaurants.length}곳)</span></h3>
-      <div style="margin-top:8px">${t.restaurants.map((a) => `<div class="tp-act"><div class="row" style="gap:8px"><span class="muted">${esc(a.date || "")} ${esc(a.time_slot || "")}</span><b>${esc(a.title)}</b>${a.price ? `<span class="tag">${won(a.price)}</span>` : ""}${a.place_link ? `<a href="${esc(a.place_link)}" target="_blank" rel="noopener" style="font-size:13px">🗺 지도</a>` : ""}</div>${a.detail ? `<div class="muted" style="margin-top:2px;white-space:pre-wrap">${nl2br(a.detail)}</div>` : ""}</div>`).join("")}</div>
-    </div>` : ""}
-    ${(t.stays || []).length ? `<div class="card" style="margin-bottom:14px">
+      <div style="margin-top:8px">${t.restaurants.map((a) => `<div class="tp-act"><div class="row" style="gap:8px"><span class="muted">${esc(a.date || "")} ${esc(a.time_slot || "")}</span><b>${esc(a.title)}</b>${a.price ? `<span class="tag">${won(a.price)}</span>` : ""}${a.place_link ? `<a href="${esc(a.place_link)}" target="_blank" rel="noopener" style="font-size:13px">🗺 지도</a>` : ""}</div>${a.detail ? `<div class="muted" style="margin-top:2px;white-space:pre-wrap">${nl2br(a.detail)}</div>` : ""}<button class="ghost" data-place-del="${a.id}" style="padding:1px 7px;color:var(--warn);margin-left:auto">✕</button></div>`).join("") || `<div class="muted">아직 없어요 — 아래에서 추가해 보세요.</div>`}</div>
+    </div>
+      <div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap">
+        <input type="date" data-place-date="food" style="width:150px" />
+        <input data-place-title="food" placeholder="맛집 이름 *" class="grow" style="min-width:140px" />
+        <input data-place-link="food" placeholder="지도 링크 (선택)" class="grow" style="min-width:140px" />
+        <input type="number" min="0" data-place-price="food" placeholder="가격(원)" style="width:110px" />
+        <button class="primary" data-place-add="food" style="padding:5px 12px">+ 추가</button>
+      </div>
+    <div class="card" style="margin-bottom:14px">
       <h3 style="margin:0">🏨 숙소 <span class="muted" style="font-weight:400">(${t.stays.length}곳)</span></h3>
-      <div style="margin-top:8px">${t.stays.map((a) => `<div class="tp-act"><div class="row" style="gap:8px"><span class="muted">${esc(a.date || "")} ${esc(a.time_slot || "")}</span><b>${esc(a.title)}</b>${a.price ? `<span class="tag">${won(a.price)}</span>` : ""}${a.place_link ? `<a href="${esc(a.place_link)}" target="_blank" rel="noopener" style="font-size:13px">🗺 지도</a>` : ""}</div>${a.detail ? `<div class="muted" style="margin-top:2px;white-space:pre-wrap">${nl2br(a.detail)}</div>` : ""}</div>`).join("")}</div>
-    </div>` : ""}
+      <div style="margin-top:8px">${t.stays.map((a) => `<div class="tp-act"><div class="row" style="gap:8px"><span class="muted">${esc(a.date || "")} ${esc(a.time_slot || "")}</span><b>${esc(a.title)}</b>${a.price ? `<span class="tag">${won(a.price)}</span>` : ""}${a.place_link ? `<a href="${esc(a.place_link)}" target="_blank" rel="noopener" style="font-size:13px">🗺 지도</a>` : ""}</div>${a.detail ? `<div class="muted" style="margin-top:2px;white-space:pre-wrap">${nl2br(a.detail)}</div>` : ""}<button class="ghost" data-place-del="${a.id}" style="padding:1px 7px;color:var(--warn);margin-left:auto">✕</button></div>`).join("") || `<div class="muted">아직 없어요 — 아래에서 추가해 보세요.</div>`}</div>
+    </div>
+      <div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap">
+        <input type="date" data-place-date="stay" style="width:150px" />
+        <input data-place-title="stay" placeholder="숙소 이름 *" class="grow" style="min-width:140px" />
+        <input data-place-link="stay" placeholder="지도 링크 (선택)" class="grow" style="min-width:140px" />
+        <input type="number" min="0" data-place-price="stay" placeholder="가격(원)" style="width:110px" />
+        <button class="primary" data-place-add="stay" style="padding:5px 12px">+ 추가</button>
+      </div>
     <div class="card" style="margin-bottom:14px">
       <div class="row" style="justify-content:space-between">
         <h3 style="margin:0">🎒 준비물 체크리스트 <span class="muted" style="font-weight:400" id="tpCkCount">(${(t.checklist || []).filter((c) => c.done).length}/${(t.checklist || []).length})</span></h3>
@@ -462,6 +498,21 @@ async function viewTripDetail(tid) {
   });
   v.querySelectorAll("[data-ckdel]").forEach((b) => b.onclick = async () => {
     try { await del(`/trips/checklist/${b.dataset.ckdel}`); viewTrips(); } catch (e) { alert("삭제 실패: " + (e.message || e)); }
+  });
+  v.querySelectorAll("[data-place-del]").forEach((b) => b.onclick = async () => {
+    try { await del(`/trips/places/${b.dataset.placeDel}`); viewTrips(); } catch (e) { alert("삭제 실패: " + (e.message || e)); }
+  });
+  v.querySelectorAll("[data-place-add]").forEach((b) => b.onclick = async () => {
+    const kind = b.dataset.placeAdd;
+    const title = v.querySelector(`[data-place-title="${kind}"]`).value.trim();
+    const date = v.querySelector(`[data-place-date="${kind}"]`).value;
+    if (!title || !date) { alert("제목과 날짜를 입력하세요."); return; }
+    try {
+      await post(`/trips/${tid}/places`, { kind, date, title,
+        place_link: v.querySelector(`[data-place-link="${kind}"]`).value.trim() || null,
+        price: v.querySelector(`[data-place-price="${kind}"]`).value ? Number(v.querySelector(`[data-place-price="${kind}"]`).value) : null });
+      viewTrips();
+    } catch (e) { alert("추가 실패: " + (e.message || e)); }
   });
   const ckAdd = async () => {
     const inp = $("#tpCkNew"); const label = inp.value.trim(); if (!label) return;
