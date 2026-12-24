@@ -177,11 +177,8 @@
   }
   /* ── 홈 여행 위젯(모듈 12 단계5) — 3등분: 다가올 여행·방문도시 지도·통계 ── */
   .hm-trips{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:10px;align-items:start}
-  .hm-up-past{display:flex;gap:12px;align-items:flex-start}
-  .hm-up-col{flex:1 1 0;min-width:0}
-  .hm-past-col{flex:2 1 0;min-width:0}
-  .hm-col-title{font-size:12px;font-weight:700;color:var(--sub);margin:0 0 4px}
-  .hm-up-col ul,.hm-past{max-height:190px;overflow-y:auto;margin-top:0}
+  .hm-past{max-height:580px;overflow-y:auto;margin-top:4px}
+  .hm-past-title{font-size:12px;font-weight:700;color:var(--sub);margin-top:10px}
   .hm-sub{font-size:13px;color:var(--sub);font-weight:700;margin:0 0 6px}
   .hm-trips svg{max-width:100%;height:auto}
   .hm-trips .tag{white-space:nowrap}
@@ -197,6 +194,6 @@
 
 <div class="ambient" id="ambient"><img id="ambientImg" alt="" /><div class="dday" id="ambientDday"></div></div>
 
-<script type="module" src="/static/js/main.js?v=146"></script>
+<script type="module" src="/static/js/main.js?v=147"></script>
 </body>
 </html>
