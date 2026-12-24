@@ -151,14 +151,27 @@ def _trip_dict(row) -> dict:
 
 
 def _city_visits() -> dict:
-    """trips.cities 집계 → {도시이름: 방문횟수}."""
+    """trips.cities 집계 → {도시이름: (방문횟수, trip_type)}. 유형은 첫 등장 기준."""
     counts: dict = {}
-    for r in db.query("SELECT cities FROM trips"):
+    for r in db.query("SELECT cities, trip_type FROM trips"):
         for c in _json_list(r["cities"]):
             if isinstance(c, str) and c.strip():
                 key = c.strip()
-                counts[key] = counts.get(key, 0) + 1
+                if key in counts:
+                    counts[key] = (counts[key][0] + 1, counts[key][1])
+                else:
+                    counts[key] = (1, r["trip_type"] or "domestic")
     return counts
+
+
+def _visit_count(visits: dict, name: str) -> int:
+    v = visits.get(name)
+    return v[0] if isinstance(v, tuple) else (v or 0)
+
+
+def _visit_type(visits: dict, name: str, default: str = "domestic") -> str:
+    v = visits.get(name)
+    return v[1] if isinstance(v, tuple) else default
 
 
 def _dday(start_date: str | None) -> dict:
@@ -219,7 +232,7 @@ def stats():
     domestic = sum(1 for r in rows if r["trip_type"] == "domestic")
     overseas = total - domestic
     visits = _city_visits()
-    total_visits = sum(visits.values())
+    total_visits = sum(_visit_count(visits, k) for k in visits)
     by_year: dict = {}
     by_region: dict = {}
     total_cost = 0
@@ -232,7 +245,7 @@ def stats():
             if reg:
                 by_region[reg] = by_region.get(reg, 0) + 1
         total_cost += r["total_cost"] or 0
-    top_cities = sorted(visits.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
+    top_cities = sorted(visits.items(), key=lambda kv: (-_visit_count(visits, kv[0]), kv[0]))[:10]
     # 카테고리별 지출(일정 price 합계) + 여행별 일정 비용 합계
     by_category: dict = {}
     for r in db.query("SELECT category, COALESCE(SUM(price),0) AS s FROM trip_activities GROUP BY category"):
@@ -257,12 +270,12 @@ def map_data():
         name = r["name"]
         reg_names.add(name)
         cities.append({"name": name, "region": r["region"], "lat": r["lat"], "lng": r["lng"],
-                       "trip_type": r["trip_type"], "count": visits.get(name, 0)})
+                       "trip_type": r["trip_type"], "count": _visit_count(visits, name)})
     # 레지스트리에 없는 방문 도시(횟수만 — 핀 없음)도 포함
-    for name, cnt in visits.items():
+    for name in visits:
         if name not in reg_names:
             cities.append({"name": name, "region": None, "lat": None, "lng": None,
-                           "trip_type": "domestic", "count": cnt})
+                           "trip_type": _visit_type(visits, name), "count": _visit_count(visits, name)})
     cities.sort(key=lambda c: (-c["count"], c["name"]))
     regions: dict = {}
     for c in cities:
@@ -388,6 +401,11 @@ def get_trip(tid: int):
     trip.update(_dday(trip.get("start_date")))
     acts = [dict(a) for a in db.query(
         "SELECT * FROM trip_activities WHERE trip_id=? ORDER BY day_index, sort_order, id", (tid,))]
+    # 구 데이터 소독: 오래된 임포트 행에 남아 있는 _x000D_·\r을 줄바꿈으로 (맛집·숙소·경비 상세 표시용)
+    for a in acts:
+        for k in ("title", "detail"):
+            if a.get(k):
+                a[k] = a[k].replace("_x000D_", "\n").replace("\r\n", "\n").replace("\r", "\n")
     photos = [dict(p) for p in db.query(
         "SELECT * FROM trip_photos WHERE trip_id=? ORDER BY sort_order, id", (tid,))]
     # 날짜별 그룹

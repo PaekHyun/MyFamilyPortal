@@ -166,7 +166,6 @@ async function viewTripList() {
     for (const y of Object.keys(years).sort().reverse()) html += `<h4 style="margin:16px 0 10px">${esc(y)}년</h4>` + years[y].map(item).join("");
     list.innerHTML = html;
     list.querySelectorAll("[data-tid]").forEach((n) => n.onclick = () => go(Number(n.dataset.tid)));
-    return;
   }
   for (const t of trips) {
     const card = el(`<div class="card tp-card" data-tid="${t.id}">
@@ -185,33 +184,56 @@ async function viewTripList() {
     card.onclick = () => { _st.detail = t.id; viewTrips(); };
     list.appendChild(card);
   }
-  renderTripMap($("#tpMap"), undefined, (name) => { _st.q = name; _st.filter = "all"; viewTrips(); });
+  renderTripMap($("#tpMap"), undefined, (name) => { _st.q = name; _st.filter = "all"; viewTrips(); }, _st.filter);
 }
 
 // ── 방문 도시 지도: /map.svg를 가져와 방문 횟수별로 색칠 + 핀(map-units.json 앵커) ─────────────────
 // preloaded.mapData: /trips/widget이 이미 담은 {cities, regions} — 있으면 재요청 생략(홈 위젯용).
-export async function renderTripMap(box, preloaded, onPick) {
+export async function renderTripMap(box, preloaded, onPick, scope) {
   if (!box) return;
-  let svgText, units, mapData;
+  scope = scope || (onPick ? _st.filter : "domestic");
+  let svgText = null, units = {}, mapData;
   try {
-    const r = await fetch(API + "/trips/map.svg");
-    if (!r.ok) throw new Error(`map.svg HTTP ${r.status}`);
-    svgText = await r.text();
-    [units, mapData] = await Promise.all([api("/trips/map-units.json"), preloaded?.mapData ? Promise.resolve(preloaded.mapData) : api("/trips/map")]);
+    mapData = preloaded?.mapData ? preloaded.mapData : await api("/trips/map");
+    if (scope !== "overseas") {
+      const r = await fetch(API + "/trips/map.svg");
+      if (!r.ok) throw new Error(`map.svg HTTP ${r.status}`);
+      svgText = await r.text();
+      units = await api("/trips/map-units.json");
+    }
   } catch (e) {
     box.innerHTML = `<span style="color:var(--warn)">지도를 불러오지 못했어요: ${esc(e.message || String(e))}</span>`;
     return;
   }
-  // 도시별 방문 횟수 → (정확 이름, 정규화 이름) 두 키로 집계
+  // 유형별 필터 — 국내/해외 통계 분리(전체=all이면 둘 다)
+  const inScope = (c) => scope === "all" || c.trip_type === scope;
+  const visitedAll = (mapData.cities || []).filter((c) => c.count > 0 && inScope(c));
+  const worldSvg = (cities) => {
+    const W = 460, H = 220, px = (lng) => (lng + 180) / 360 * W, py = (lat) => (90 - lat) / 180 * H;
+    let grid = "";
+    for (let lng = -180; lng <= 180; lng += 30) grid += `<line x1="${px(lng)}" y1="0" x2="${px(lng)}" y2="${H}" stroke="#e8e0d6" stroke-width="1"/>`;
+    for (let lat = -60; lat <= 60; lat += 30) grid += `<line x1="0" y1="${py(lat)}" x2="${W}" y2="${py(lat)}" stroke="#e8e0d6" stroke-width="1"/>`;
+    const pins = cities.filter((c) => c.lat != null && c.lng != null).map((c) =>
+      `<g data-city="${esc(c.name)}" style="cursor:pointer"><circle cx="${px(c.lng)}" cy="${py(c.lat)}" r="5" fill="${mapColor(c.count)}" stroke="#d9534f" stroke-width="1.5"/><text x="${px(c.lng) + 8}" y="${py(c.lat) + 4}" font-size="11" font-weight="700" fill="#5d4037" style="paint-order:stroke;stroke:#fffdf9;stroke-width:3px">${esc(baseName(c.name))} ${c.count}</text></g>`).join("");
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:460px;height:auto;display:block;margin:0 auto;background:#f7f9fb;border-radius:14px">${grid}${pins}</svg>`;
+  };
+  // 도시별 방문 횟수 → (정확 이름, 정규화 이름) 두 키로 집계(국내 도시만 — 해외는 세계지도)
   const byExact = {}, byBase = {};
   for (const c of (mapData.cities || [])) {
-    if (!c.count) continue;
+    if (!c.count || c.trip_type !== "domestic") continue;
     byExact[c.name] = (byExact[c.name] || 0) + c.count;
     const b = baseName(c.name);
     byBase[b] = (byBase[b] || 0) + c.count;
   }
   const countOfUnit = (unit) => byExact[unit] ?? byBase[baseName(unit)] ?? 0;
   const holder = el(`<div class="tp-map-holder"></div>`);
+  if (scope === "overseas") {
+    holder.innerHTML = `<div class="muted" style="margin-bottom:6px">🌍 세계 지도 — 해외 방문 도시(위경도 기준)</div>${worldSvg(visitedAll)}`;
+    box.innerHTML = "";
+    box.appendChild(holder);
+    appendSummary(box, visitedAll, onPick);
+    return;
+  }
   holder.innerHTML = svgText;
   const svg = holder.querySelector("svg");
   if (!svg) { box.innerHTML = `<span style="color:var(--warn)">지도 SVG 형식이 이상해요.</span>`; return; }
@@ -230,7 +252,7 @@ export async function renderTripMap(box, preloaded, onPick) {
     return null;
   };
   for (const c of (mapData.cities || [])) {
-    if (!c.count) continue;
+    if (!c.count || c.trip_type !== "domestic") continue;
     const a = findAnchor(c.name);
     if (!a) continue;   // 지도에 없는 도시(예: 해외)는 핀 생략 — 아래 목록에 표시
     const g = document.createElementNS(NS, "g");
@@ -246,14 +268,27 @@ export async function renderTripMap(box, preloaded, onPick) {
     if (onPick) { g.style.cursor = "pointer"; g.onclick = () => onPick(c.name); }
     svg.appendChild(g);
   }
-  // 하단 요약 — 방문 도시 목록 + 지역별 횟수
-  const visited = (mapData.cities || []).filter((c) => c.count > 0);
-  const regions = Object.entries(mapData.regions || {}).filter(([, n]) => n > 0);
   box.innerHTML = "";
   box.appendChild(holder);
+  const domVisited = visitedAll.filter((c) => c.trip_type === "domestic");
+  appendSummary(box, domVisited, onPick);
+  if (scope === "all") {
+    const ov = (mapData.cities || []).filter((c) => c.count > 0 && c.trip_type === "overseas");
+    if (ov.length) {
+      const wbox = el(`<div style="margin-top:14px"><div class="muted" style="margin-bottom:6px">🌍 세계 지도 — 해외 방문 도시(위경도 기준)</div>${worldSvg(ov)}</div>`);
+      box.appendChild(wbox);
+      appendSummary(box, ov, onPick);
+    }
+  }
+}
+
+function appendSummary(box, visited, onPick) {
+  const regions = {};
+  for (const c of visited) { if (c.region) regions[c.region] = (regions[c.region] || 0) + c.count; }
+  const regList = Object.entries(regions).sort((a, b) => b[1] - a[1]);
   const sum = el(`<div style="margin-top:10px">
     <div class="row" style="gap:4px;margin-bottom:6px">${visited.map((c) => onPick ? `<button class="ghost" data-city="${esc(c.name)}" style="padding:2px 8px">${esc(baseName(c.name))} ${c.count}회</button>` : `<span class="tag">${esc(baseName(c.name))} ${c.count}회</span>`).join("") || `<span class="muted">방문 도시 없음</span>`}</div>
-    <div class="muted">지역별: ${regions.map(([r, n]) => `${esc(r)} ${n}회`).join(" · ") || "—"}</div></div>`);
+    <div class="muted">${regList.length ? "지역별: " + regList.map(([r, n]) => `${esc(r)} ${n}회`).join(" · ") : "지역별: —"}</div></div>`);
   box.appendChild(sum);
   if (onPick) sum.querySelectorAll("[data-city]").forEach((b) => b.onclick = () => onPick(b.dataset.city));
 }
@@ -354,10 +389,10 @@ async function viewTripDetail(tid) {
     </div>` : ""}
     <div class="card" style="margin-bottom:14px">
       <div class="row" style="justify-content:space-between">
-        <h3 style="margin:0">🎒 준비물 체크리스트 <span class="muted" style="font-weight:400">(${(t.checklist || []).filter((c) => c.done).length}/${(t.checklist || []).length})</span></h3>
+        <h3 style="margin:0">🎒 준비물 체크리스트 <span class="muted" style="font-weight:400" id="tpCkCount">(${(t.checklist || []).filter((c) => c.done).length}/${(t.checklist || []).length})</span></h3>
         <span class="row" style="gap:6px"><input class="grow" id="tpCkNew" placeholder="항목 추가" style="width:160px" /><button class="primary" id="tpCkAdd" style="padding:5px 12px">+ 추가</button></span>
       </div>
-      <div style="margin-top:8px">${(t.checklist || []).map((c) => `<label class="row" style="gap:8px;padding:4px 0;cursor:pointer"><input type="checkbox" data-ck="${c.id}" ${c.done ? "checked" : ""} /><span style="${c.done ? "text-decoration:line-through;color:var(--sub)" : ""}">${esc(c.label)}</span><button class="ghost" data-ckdel="${c.id}" style="padding:1px 7px;margin-left:auto;color:var(--warn)">✕</button></label>`).join("") || `<div class="muted">항목이 없어요.</div>`}</div>
+      <div style="margin-top:8px">${(t.checklist || []).map((c) => `<label class="row" style="gap:8px;padding:4px 0;cursor:pointer"><input type="checkbox" data-ck="${c.id}" ${c.done ? "checked" : ""} /><span class="tp-ck-label" style="${c.done ? "text-decoration:line-through;color:var(--sub)" : ""}">${esc(c.label)}</span><button class="ghost" data-ckdel="${c.id}" style="padding:1px 7px;margin-left:auto;color:var(--warn)">✕</button></label>`).join("") || `<div class="muted">항목이 없어요.</div>`}</div>
       <div id="tpCkMsg" style="color:var(--warn);margin-top:6px;font-size:13px"></div>
     </div>
     <div class="card">
@@ -402,8 +437,15 @@ async function viewTripDetail(tid) {
     catch (e) { alert("날씨 저장 실패: " + (e.message || e)); }
   });
   v.querySelectorAll("[data-ck]").forEach((cb) => cb.onchange = async () => {
-    try { await patch(`/trips/checklist/${cb.dataset.ck}`, { done: cb.checked }); viewTrips(); }
-    catch (e) { alert("체크 실패: " + (e.message || e)); }
+    try {
+      await patch(`/trips/checklist/${cb.dataset.ck}`, { done: cb.checked });
+      // 전체 재렌더 금지 — 화면 맨 위로 올라가는 문제. 체크 표시·카운트만 제자리 갱신.
+      const lab = cb.closest("label")?.querySelector(".tp-ck-label");
+      if (lab) lab.style.cssText = cb.checked ? "text-decoration:line-through;color:var(--sub)" : "";
+      const all = [...v.querySelectorAll("[data-ck]")];
+      const cnt = $("#tpCkCount");
+      if (cnt) cnt.textContent = `(${all.filter((x) => x.checked).length}/${all.length})`;
+    } catch (e) { cb.checked = !cb.checked; alert("체크 실패: " + (e.message || e)); }
   });
   v.querySelectorAll("[data-ckdel]").forEach((b) => b.onclick = async () => {
     try { await del(`/trips/checklist/${b.dataset.ckdel}`); viewTrips(); } catch (e) { alert("삭제 실패: " + (e.message || e)); }

@@ -330,6 +330,17 @@ def parse_domestic(path: str | Path) -> list[dict]:
     wb = openpyxl.load_workbook(str(path), data_only=True)
     trips = []
     for ws in wb.worksheets:
+        if "준비물" in ws.title:
+            # 준비물 시트는 일정표 밑에 오는 체크리스트 구역 — 직전 여행(일정 시트)에 붙인다.
+            items = []
+            for r in ws.iter_rows(values_only=True):
+                for v in r:
+                    if v and _clean(v) and _clean(v) != "준비물 항목":
+                        items.append(_clean(v)[:80])
+                        break
+            if trips and items:
+                trips[-1].setdefault("checklist", []).extend(items)
+            continue
         meta = _parse_sheet_meta(ws.title)
         year = meta["year"]
         rows = [r for r in ws.iter_rows(values_only=True)]
