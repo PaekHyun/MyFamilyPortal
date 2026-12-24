@@ -31,10 +31,10 @@ export async function viewHome() {
         <button class="ghost" id="hmTripsGo" style="padding:4px 12px">여행 탭 열기 →</button>
       </div>
       <div class="hm-trips">
-        <div><h3 class="hm-sub">🇰🇷 국내 · 다가올 여행</h3><ul id="hmUpcoming-domestic"><li class="muted">불러오는 중…</li></ul><div class="hm-past-title">지난 여행</div><ul id="hmPast-domestic" class="hm-past"><li class="muted">불러오는 중…</li></ul></div>
+        <div><h3 class="hm-sub">🇰🇷 국내 · 여행</h3><div class="hm-up-past"><div class="hm-up-col"><div class="hm-col-title">다가올 여행</div><ul id="hmUpcoming-domestic"><li class="muted">불러오는 중…</li></ul></div><div class="hm-past-col"><div class="hm-col-title">지난 여행</div><ul id="hmPast-domestic" class="hm-past"><li class="muted">불러오는 중…</li></ul></div></div></div>
         <div><h3 class="hm-sub">🗺 국내 방문 지도</h3><div id="hmMap-domestic" class="muted">불러오는 중…</div></div>
         <div><h3 class="hm-sub">📊 국내 여행 통계</h3><div id="hmStats-domestic" class="muted">불러오는 중…</div></div>
-        <div><h3 class="hm-sub">🌍 해외 · 다가올 여행</h3><ul id="hmUpcoming-overseas"><li class="muted">불러오는 중…</li></ul><div class="hm-past-title">지난 여행</div><ul id="hmPast-overseas" class="hm-past"><li class="muted">불러오는 중…</li></ul></div>
+        <div><h3 class="hm-sub">🌍 해외 · 여행</h3><div class="hm-up-past"><div class="hm-up-col"><div class="hm-col-title">다가올 여행</div><ul id="hmUpcoming-overseas"><li class="muted">불러오는 중…</li></ul></div><div class="hm-past-col"><div class="hm-col-title">지난 여행</div><ul id="hmPast-overseas" class="hm-past"><li class="muted">불러오는 중…</li></ul></div></div></div>
         <div><h3 class="hm-sub">🗺 해외 방문 지도</h3><div id="hmMap-overseas" class="muted">불러오는 중…</div></div>
         <div><h3 class="hm-sub">📊 해외 여행 통계</h3><div id="hmStats-overseas" class="muted">불러오는 중…</div></div>
       </div>
