@@ -6,6 +6,7 @@ export async function viewAlbum() {
   const v = view();
   // 성장 내보내기(modules='progress')는 이력 목록에서 '성장 · 월간/주간'으로 구분 표기
   const expTag = (x) => {
+    if (x.modules === "trips") return "여행";
     if (x.modules !== "progress") return "앨범";
     let m = "";
     try { m = JSON.parse(x.options_json || "{}").mode === "weekly" ? "주간" : "월간"; } catch (e) { /* 구 행 */ }

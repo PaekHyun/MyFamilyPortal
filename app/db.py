@@ -385,6 +385,26 @@ CREATE TABLE IF NOT EXISTS trip_cities (
     lng          REAL
 );
 
+-- 여행 준비물 체크리스트(템플릿 자동 생성 후 개별 토글/추가). 기본 템플릿은 trips.py.
+CREATE TABLE IF NOT EXISTS trip_checklist (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    trip_id    INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+    group_name TEXT,
+    label      TEXT NOT NULL,
+    done       INTEGER NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_checklist_trip ON trip_checklist(trip_id);
+
+-- 날짜별 날씨·기온 메모(임포트 그리드 날씨 행 / 수동 입력).
+CREATE TABLE IF NOT EXISTS trip_weather (
+    trip_id    INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+    date       TEXT NOT NULL,
+    weather    TEXT,
+    PRIMARY KEY (trip_id, date)
+);
+
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER);
 """
 

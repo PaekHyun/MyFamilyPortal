@@ -17,6 +17,7 @@ export async function viewHome() {
       <div class="muted">가족 허브 · 왼쪽 탭에서 각 모듈로 이동</div>
     </div>
     <div class="grid">
+      ${d.next_trip ? `<div class="card"><h3>✈️ 다음 여행 · D-Day</h3><ul><li><span class="pill">${esc(d.next_trip.dday || "")}</span><b>${esc(d.next_trip.title)}</b> <span class="tag">${esc(d.next_trip.start_date || "")}${d.next_trip.end_date && d.next_trip.end_date !== d.next_trip.start_date ? " ~ " + esc(d.next_trip.end_date) : ""}</span></li></ul></div>` : ""}
       <div class="card"><h3>기념일 · D-Day</h3><ul>${kd}</ul></div>
       <div class="card"><h3>다가오는 일정</h3><ul>${ev}</ul></div>
       <div class="card"><h3>아이 일기</h3><ul>${ki}</ul></div>

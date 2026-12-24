@@ -7,7 +7,7 @@ const CATS = { sight: ["🎡", "관람"], food: ["🍽", "식사"], stay: ["🏨
 const catOf = (c) => CATS[c] || CATS.etc;
 
 // 화면 상태 — 필터(전체/국내/해외)·검색어·열린 여행(상세). 모듈 재진입 시 유지된다.
-const _st = { filter: "all", q: "", detail: null };
+const _st = { filter: "all", q: "", detail: null, view: "grid" };
 
 // 지도 색상 — 방문 횟수별 파스텔 (참고 인포그래픽: 3회 분홍 / 2회 주황 / 1회 노랑 / 미방문 회색)
 const MAP_COLORS = { 3: "#f4a7b9", 2: "#f7b267", 1: "#f2d98c" };
@@ -21,6 +21,12 @@ const koDate = (s) => {
 };
 const fmtRange = (t) => (!t.start_date ? "" : t.start_date === t.end_date ? koDate(t.start_date) : `${koDate(t.start_date)} ~ ${koDate(t.end_date)}`);
 const won = (n) => (n ? `${Number(n).toLocaleString("ko-KR")}원` : "");
+const costBars = (byCat) => {
+  const rows = Object.entries(byCat || {}).sort((a, b) => b[1] - a[1]);
+  if (!rows.length) return `<div class="muted">아직 가격 기록이 없어요 — 일정에 비용을 넣으면 여기에 집계돼요.</div>`;
+  const max = rows[0][1];
+  return rows.map(([k, v]) => `<div style="display:flex;align-items:center;gap:8px;margin-top:5px"><span style="width:64px;flex:none">${catOf(k)[0]} ${esc(catOf(k)[1])}</span><span style="flex:1;min-width:0;background:var(--accent-soft,#fde8ee);border-radius:8px;height:16px;display:block"><span style="display:block;height:16px;border-radius:8px;background:var(--accent,#e8a2b4);width:${Math.max(3, Math.round(v / max * 100))}%"></span></span><span style="width:90px;flex:none;text-align:right">${won(v)}</span></div>`).join("");
+};
 
 // 도시명 → 지도 단위 이름 정규화: 행정구역 접미사 제거 후 일치 (제주도↔제주시, 세종특별자치시↔세종시)
 const _SUF = ["특별자치시", "특별자치도", "광역시", "특별시"];
@@ -66,6 +72,8 @@ async function viewTripList() {
       <div class="muted" style="margin-top:6px">총 <b>${st.total_trips}</b>회 · 국내 ${st.domestic} · 해외 ${st.overseas} · 방문 도시 <b>${st.distinct_cities}</b>개${st.total_cost ? ` · 총 경비 ${won(st.total_cost)}` : ""}</div>
       <div class="row" style="margin-top:10px">
         ${tabBtn("all", "전체")}${tabBtn("domestic", "국내")}${tabBtn("overseas", "해외")}
+        <button class="ghost ${_st.view === "grid" ? "tp-on" : ""}" data-tview="grid" style="margin:0">🗂 카드</button>
+        <button class="ghost ${_st.view === "timeline" ? "tp-on" : ""}" data-tview="timeline" style="margin:0">📜 타임라인</button>
         <input class="grow" id="tpQ" placeholder="제목·지역·도시 검색" value="${esc(_st.q)}" style="max-width:280px" />
         <button class="ghost" id="tpTpl" style="margin:0">📥 엑셀 템플릿</button>
         <button class="ghost" id="tpImportBtn" style="margin:0">📤 엑셀 업로드</button>
@@ -77,7 +85,12 @@ async function viewTripList() {
       <h3>🗺 방문 도시 지도 <span class="muted" style="font-weight:400">— 색은 방문 횟수 (3회↑ 분홍 · 2회 주황 · 1회 노랑)</span></h3>
       <div id="tpMap" class="muted">지도 불러오는 중…</div>
     </div>
-    <div id="tpList" class="grid"></div>`;
+    <div class="card" style="margin-bottom:14px">
+      <h3 style="margin:0">💰 지출 요약 <span class="muted" style="font-weight:400">— 일정에 기록한 비용 기준</span></h3>
+      <div style="margin-top:8px">${costBars(st.by_category)}</div>
+    </div>
+    <div id="tpList" class="${_st.view === "timeline" ? "tp-timeline" : "grid"}"></div>`;
+  v.querySelectorAll("[data-tview]").forEach((b) => b.onclick = () => { _st.view = b.dataset.tview; viewTrips(); });
   $("#tpNew").onclick = () => openTripDialog(null);
   v.querySelectorAll(".tp-filter").forEach((b) => b.onclick = () => { _st.filter = b.dataset.filter; viewTrips(); });
   const qEl = $("#tpQ");
@@ -134,6 +147,27 @@ async function viewTripList() {
   };
   const list = $("#tpList");
   if (!trips.length) list.innerHTML = `<div class="card muted">${_st.q || _st.filter !== "all" ? "조건에 맞는 여행이 없어요." : "아직 여행 기록이 없어요 — 오른쪽 위 '+ 새 여행'으로 추가해 보세요."}</div>`;
+  if (_st.view === "timeline" && trips.length) {
+    // 타임라인: 연도별 그룹 + 수직 축. 다가올 여행(dday D-)은 맨 위 '예정' 섹션.
+    const go = (tid) => { _st.detail = tid; viewTrips(); };
+    const item = (t) => `<div class="tp-tl-item" data-tid="${t.id}" style="cursor:pointer">
+      ${t.cover_photo_id ? `<img class="tp-tl-img" src="${API}/trips/photos/${t.cover_photo_id}?thumb=1" loading="lazy" alt="" />` : `<div class="tp-tl-img" style="display:flex;align-items:center;justify-content:center;font-size:26px">${t.trip_type === "overseas" ? "✈️" : "🏝️"}</div>`}
+      <div style="min-width:0">
+        <div class="row" style="gap:6px"><b>${esc(t.title)}</b>${t.dday ? `<span class="pill">${esc(t.dday)}</span>` : `<span class="tag">${t.trip_type === "overseas" ? "해외" : "국내"}</span>`}</div>
+        <div class="muted" style="margin-top:2px">${esc(fmtRange(t))}</div>
+        <div class="row" style="gap:4px;margin-top:4px">${(t.cities || []).map((c) => `<span class="tag">${esc(c)}</span>`).join("")}${t.photo_count ? `<span class="muted">📷 ${t.photo_count}</span>` : ""}${won(t.total_cost) ? `<span class="muted">${won(t.total_cost)}</span>` : ""}</div>
+      </div></div>`;
+    const upcoming = trips.filter((t) => t.dday && t.dday.startsWith("D-"));
+    const past = trips.filter((t) => !(t.dday && t.dday.startsWith("D-")));
+    let html = "";
+    if (upcoming.length) html += `<h4 style="margin:4px 0 10px">🔜 예정</h4>` + upcoming.map(item).join("");
+    const years = {};
+    for (const t of past) { const y = (t.start_date || "").slice(0, 4) || "기타"; (years[y] = years[y] || []).push(t); }
+    for (const y of Object.keys(years).sort().reverse()) html += `<h4 style="margin:16px 0 10px">${esc(y)}년</h4>` + years[y].map(item).join("");
+    list.innerHTML = html;
+    list.querySelectorAll("[data-tid]").forEach((n) => n.onclick = () => go(Number(n.dataset.tid)));
+    return;
+  }
   for (const t of trips) {
     const card = el(`<div class="card tp-card" data-tid="${t.id}">
       <div class="row" style="justify-content:space-between">
@@ -151,12 +185,12 @@ async function viewTripList() {
     card.onclick = () => { _st.detail = t.id; viewTrips(); };
     list.appendChild(card);
   }
-  renderTripMap($("#tpMap"));   // 지도는 별도 로드 — 실패해도 목록은 유지된다(카드 안에 오류 표시)
+  renderTripMap($("#tpMap"), undefined, (name) => { _st.q = name; _st.filter = "all"; viewTrips(); });
 }
 
 // ── 방문 도시 지도: /map.svg를 가져와 방문 횟수별로 색칠 + 핀(map-units.json 앵커) ─────────────────
 // preloaded.mapData: /trips/widget이 이미 담은 {cities, regions} — 있으면 재요청 생략(홈 위젯용).
-export async function renderTripMap(box, preloaded) {
+export async function renderTripMap(box, preloaded, onPick) {
   if (!box) return;
   let svgText, units, mapData;
   try {
@@ -185,7 +219,7 @@ export async function renderTripMap(box, preloaded) {
   // 색칠 — <style> 블록보다 인라인 style이 우선(주: fill 속성으로는 못 이긴다)
   svg.querySelectorAll("path[data-unit]").forEach((p) => {
     const n = countOfUnit(p.dataset.unit);
-    if (n > 0) p.style.fill = mapColor(n);
+    if (n > 0) { p.style.fill = mapColor(n); if (onPick) { p.style.cursor = "pointer"; p.onclick = () => onPick(p.dataset.unit); } }
   });
   // 핀 — 방문 도시 × map-units.json 앵커. 원 + 이름(횟수) 라벨
   const NS = "http://www.w3.org/2000/svg";
@@ -209,6 +243,7 @@ export async function renderTripMap(box, preloaded) {
     tx.setAttribute("style", "paint-order:stroke;stroke:#fffdf9;stroke-width:3px");
     tx.textContent = `${baseName(c.name)} ${c.count}`;
     g.appendChild(dot); g.appendChild(tx);
+    if (onPick) { g.style.cursor = "pointer"; g.onclick = () => onPick(c.name); }
     svg.appendChild(g);
   }
   // 하단 요약 — 방문 도시 목록 + 지역별 횟수
@@ -217,9 +252,10 @@ export async function renderTripMap(box, preloaded) {
   box.innerHTML = "";
   box.appendChild(holder);
   const sum = el(`<div style="margin-top:10px">
-    <div class="row" style="gap:4px;margin-bottom:6px">${visited.map((c) => `<span class="tag">${esc(baseName(c.name))} ${c.count}회</span>`).join("") || `<span class="muted">방문 도시 없음</span>`}</div>
+    <div class="row" style="gap:4px;margin-bottom:6px">${visited.map((c) => onPick ? `<button class="ghost" data-city="${esc(c.name)}" style="padding:2px 8px">${esc(baseName(c.name))} ${c.count}회</button>` : `<span class="tag">${esc(baseName(c.name))} ${c.count}회</span>`).join("") || `<span class="muted">방문 도시 없음</span>`}</div>
     <div class="muted">지역별: ${regions.map(([r, n]) => `${esc(r)} ${n}회`).join(" · ") || "—"}</div></div>`);
   box.appendChild(sum);
+  if (onPick) sum.querySelectorAll("[data-city]").forEach((b) => b.onclick = () => onPick(b.dataset.city));
 }
 
 // ── 여행 상세: 기본정보 + 날짜별 타임라인 + 사진 ──────────────────────
@@ -249,9 +285,12 @@ async function viewTripDetail(tid) {
           </span>
         </div></div>`;
     }).join("") || `<div class="muted" style="padding:6px 0">이 날의 일정 없음</div>`;
+    const wx = dy.date ? (t.weather || {})[dy.date] : "";
     return `<div class="tp-day">
       <div class="tp-day-h"><b>${dy.date ? `${Number(dy.date.slice(5, 7))}월 ${Number(dy.date.slice(8, 10))}일` : `${dy.day_index ? dy.day_index : i + 1}일차`}</b>
-        ${dy.date ? `<span class="muted">${esc(koDate(dy.date))}</span>` : ""}</div>
+        ${dy.date ? `<span class="muted">${esc(koDate(dy.date))}</span>` : ""}
+        ${wx ? `<span class="tag">🌤 ${esc(wx)}</span>` : ""}
+        ${dy.date ? `<button class="ghost" data-wx="${dy.date}" title="날씨·기온 메모" style="padding:1px 8px">🌤</button>` : ""}</div>
       ${items}</div>`;
   }).join("") || `<div class="card muted">아직 일정이 없어요 — '일정 추가'로 기록해 보세요.</div>`;
 
@@ -274,6 +313,8 @@ async function viewTripDetail(tid) {
           <span class="tag">${t.trip_type === "overseas" ? "✈️ 해외" : "🇰🇷 국내"}</span>
         </div>
         <span class="row" style="gap:6px">
+          <button class="ghost" id="tpPdf">📄 PDF</button>
+          <button class="ghost" id="tpPrint">🖨 인쇄</button>
           <button class="ghost" id="tpEdit">✏️ 여행 수정</button>
           <button class="ghost" id="tpDel" style="color:var(--warn)">삭제</button>
         </span>
@@ -296,6 +337,29 @@ async function viewTripDetail(tid) {
       </div>
       <div style="margin-top:10px">${dayHtml}</div>
     </div>
+    <div class="card" style="margin-bottom:14px">
+      <div class="row" style="justify-content:space-between">
+        <h3 style="margin:0">💰 경비 <span class="muted" style="font-weight:400">— 일정에 기록한 비용</span></h3>
+        <span class="muted">${t.activity_cost_total ? `일정 합계 <b>${won(t.activity_cost_total)}</b>` : ""}${t.total_cost ? ` · 총 경비 ${won(t.total_cost)}` : ""}</span>
+      </div>
+      <div style="margin-top:8px">${costBars(t.cost_by_category)}</div>
+    </div>
+    ${(t.restaurants || []).length ? `<div class="card" style="margin-bottom:14px">
+      <h3 style="margin:0">🍽 맛집 <span class="muted" style="font-weight:400">(${t.restaurants.length}곳)</span></h3>
+      <div style="margin-top:8px">${t.restaurants.map((a) => `<div class="tp-act"><div class="row" style="gap:8px"><span class="muted">${esc(a.date || "")} ${esc(a.time_slot || "")}</span><b>${esc(a.title)}</b>${a.price ? `<span class="tag">${won(a.price)}</span>` : ""}${a.place_link ? `<a href="${esc(a.place_link)}" target="_blank" rel="noopener" style="font-size:13px">🗺 지도</a>` : ""}</div>${a.detail ? `<div class="muted" style="margin-top:2px;white-space:pre-wrap">${nl2br(a.detail)}</div>` : ""}</div>`).join("")}</div>
+    </div>` : ""}
+    ${(t.stays || []).length ? `<div class="card" style="margin-bottom:14px">
+      <h3 style="margin:0">🏨 숙소 <span class="muted" style="font-weight:400">(${t.stays.length}곳)</span></h3>
+      <div style="margin-top:8px">${t.stays.map((a) => `<div class="tp-act"><div class="row" style="gap:8px"><span class="muted">${esc(a.date || "")} ${esc(a.time_slot || "")}</span><b>${esc(a.title)}</b>${a.price ? `<span class="tag">${won(a.price)}</span>` : ""}${a.place_link ? `<a href="${esc(a.place_link)}" target="_blank" rel="noopener" style="font-size:13px">🗺 지도</a>` : ""}</div>${a.detail ? `<div class="muted" style="margin-top:2px;white-space:pre-wrap">${nl2br(a.detail)}</div>` : ""}</div>`).join("")}</div>
+    </div>` : ""}
+    <div class="card" style="margin-bottom:14px">
+      <div class="row" style="justify-content:space-between">
+        <h3 style="margin:0">🎒 준비물 체크리스트 <span class="muted" style="font-weight:400">(${(t.checklist || []).filter((c) => c.done).length}/${(t.checklist || []).length})</span></h3>
+        <span class="row" style="gap:6px"><input class="grow" id="tpCkNew" placeholder="항목 추가" style="width:160px" /><button class="primary" id="tpCkAdd" style="padding:5px 12px">+ 추가</button></span>
+      </div>
+      <div style="margin-top:8px">${(t.checklist || []).map((c) => `<label class="row" style="gap:8px;padding:4px 0;cursor:pointer"><input type="checkbox" data-ck="${c.id}" ${c.done ? "checked" : ""} /><span style="${c.done ? "text-decoration:line-through;color:var(--sub)" : ""}">${esc(c.label)}</span><button class="ghost" data-ckdel="${c.id}" style="padding:1px 7px;margin-left:auto;color:var(--warn)">✕</button></label>`).join("") || `<div class="muted">항목이 없어요.</div>`}</div>
+      <div id="tpCkMsg" style="color:var(--warn);margin-top:6px;font-size:13px"></div>
+    </div>
     <div class="card">
       <div class="row" style="justify-content:space-between">
         <h3 style="margin:0">📷 사진 <span class="muted" style="font-weight:400">(${photos.length}장)</span></h3>
@@ -315,6 +379,42 @@ async function viewTripDetail(tid) {
     _st.detail = null; viewTrips();
   };
   $("#tpActAdd").onclick = () => openActDialog(tid, null, days.length ? days[days.length - 1] : null);
+  $("#tpPdf").onclick = async () => {
+    const btn = $("#tpPdf"); btn.disabled = true; btn.textContent = "PDF 만드는 중…";
+    try {
+      const r = await post(`/trips/${tid}/export`, {});
+      const res = await fetch(`${API}/album/export/${r.id}/download`);
+      if (!res.ok) throw new Error(`다운로드 실패 HTTP ${res.status}`);
+      const blob = await res.blob(); const url = URL.createObjectURL(blob);
+      const a = document.createElement("a"); a.href = url; a.download = `trip-${tid}.pdf`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      btn.textContent = "✅ 완료";
+    } catch (e) { btn.textContent = "📄 PDF"; alert("PDF 내보내기 실패: " + (e.message || e)); }
+    btn.disabled = false;
+  };
+  $("#tpPrint").onclick = () => window.print();
+  v.querySelectorAll("[data-wx]").forEach((b) => b.onclick = async () => {
+    const cur = (t.weather || {})[b.dataset.wx] || "";
+    const val = prompt("날씨·기온 메모 (예: 맑음 18~24도)", cur);
+    if (val === null) return;
+    try { await patch(`/trips/${tid}/weather`, { date: b.dataset.wx, weather: val.trim() }); viewTrips(); }
+    catch (e) { alert("날씨 저장 실패: " + (e.message || e)); }
+  });
+  v.querySelectorAll("[data-ck]").forEach((cb) => cb.onchange = async () => {
+    try { await patch(`/trips/checklist/${cb.dataset.ck}`, { done: cb.checked }); viewTrips(); }
+    catch (e) { alert("체크 실패: " + (e.message || e)); }
+  });
+  v.querySelectorAll("[data-ckdel]").forEach((b) => b.onclick = async () => {
+    try { await del(`/trips/checklist/${b.dataset.ckdel}`); viewTrips(); } catch (e) { alert("삭제 실패: " + (e.message || e)); }
+  });
+  const ckAdd = async () => {
+    const inp = $("#tpCkNew"); const label = inp.value.trim(); if (!label) return;
+    try { await post(`/trips/${tid}/checklist`, { label }); viewTrips(); }
+    catch (e) { $("#tpCkMsg").textContent = "추가 실패: " + (e.message || e); }
+  };
+  $("#tpCkAdd").onclick = ckAdd;
+  $("#tpCkNew").onkeydown = (ev) => { if (ev.key === "Enter") ckAdd(); };
   v.querySelectorAll("[data-aedit]").forEach((b) => b.onclick = () => {
     const a = (t.activities || []).find((x) => x.id === Number(b.dataset.aedit));
     openActDialog(tid, a);

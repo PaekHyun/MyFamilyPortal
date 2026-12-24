@@ -121,7 +121,7 @@ def _classify(text: str) -> str:
     return "sight"
 
 
-def _title_detail(raw) -> tuple[str, str | None, str | None]:
+def _title_detail(raw) -> tuple[str, str | None, str | None, int | None]:
     """셀 값 → (title, detail, place_link). 줄바꿈 기준 첫 줄=title, 나머지=detail.
 
     Excel Alt+Enter 줄바꿈은 openpyxl이 '\\r' 또는 리터럴 '_x000D_'로 줄 수 있어
@@ -130,12 +130,19 @@ def _title_detail(raw) -> tuple[str, str | None, str | None]:
     s = str(raw).replace("_x000D_", "\n").replace("\r\n", "\n").replace("\r", "\n")
     lines = [l.strip() for l in s.split("\n") if l.strip() and l.strip() != "_x000D_"]
     if not lines:
-        return "", None, None
+        return "", None, None, None
     full = "\n".join(lines)
     title = lines[0][:90]
     detail = "\n".join(lines[1:]) if len(lines) > 1 else None
     m = _URL_RE.search(full)
-    return title, detail, (m.group(0) if m else None)
+    price = None
+    pm = re.search(r"([\d,]+)\s*원", full)
+    if pm:
+        try:
+            price = int(pm.group(1).replace(",", ""))
+        except ValueError:
+            price = None
+    return title, detail, (m.group(0) if m else None), price
 
 
 def _detect_grid(rows, year: int | None):
@@ -187,16 +194,40 @@ def _extract_activities(rows, grid) -> list[dict]:
             raw = row[ci]
             if raw is None or _clean(raw) == "":
                 continue
-            title, detail, link = _title_detail(raw)
+            title, detail, link, price = _title_detail(raw)
             if not title:
                 continue
             order += 1
             acts.append({
                 "day_index": day_idx[ci], "date": col_to_date[ci].isoformat(),
                 "time_slot": ts, "category": _classify(title + " " + (detail or "")),
-                "title": title, "detail": detail, "place_link": link, "sort_order": order,
+                "title": title, "detail": detail, "place_link": link, "price": price, "sort_order": order,
             })
     return acts
+
+
+def _extract_weather(rows, grid) -> dict[str, str]:
+    """날씨/기온 행 탐지 → {date_iso: '맑음 18~24도'}.
+
+    첫 셀이 '날씨'·'기온'을 포함하고 시간열 셀이 비어 있는 행에서,
+    날짜열 값들을 날짜별 메모로 수집한다. 없으면 빈 dict.
+    """
+    if not grid:
+        return {}
+    col_to_date, time_col = grid["col_to_date"], grid["time_col"]
+    out: dict[str, str] = {}
+    for row in rows:
+        first = _clean(row[0]) if row else ""
+        if "날씨" not in first and "기온" not in first:
+            continue
+        if time_col is not None and time_col < len(row) and _is_time(row[time_col]):
+            continue
+        for ci, d in col_to_date.items():
+            if ci < len(row):
+                v = _clean(row[ci])
+                if v:
+                    out[d.isoformat()] = v
+    return out
 
 
 def _match_cities(text: str) -> list[str]:
@@ -271,6 +302,11 @@ def _register_trip(trip: dict, force: bool = False) -> tuple[str, int | None]:
              json.dumps(members, ensure_ascii=False), trip.get("notes"),
              "xlsx", utils.now_iso()))
         tid = cur.lastrowid
+        for d, w in (trip.get("weather") or {}).items():
+            c.execute("INSERT OR REPLACE INTO trip_weather(trip_id, date, weather) VALUES (?,?,?)", (tid, d, w))
+        for i, label in enumerate(trip.get("checklist") or []):
+            c.execute("INSERT INTO trip_checklist(trip_id, label, done, sort_order, created_at) VALUES (?,?,?,?,?)",
+                      (tid, label, 0, i, utils.now_iso()))
         for a in trip.get("activities", []):
             c.execute(
                 "INSERT INTO trip_activities(trip_id, day_index, date, time_slot, category, title, "
@@ -323,7 +359,7 @@ def parse_domestic(path: str | Path) -> list[dict]:
             "title": meta["title"], "start": start, "end": end, "trip_type": "domestic",
             "regions": _regions_from_cities(cities), "cities": cities,
             "members": [], "notes": f"출처: {Path(path).name} · 시트 '{ws.title}'",
-            "activities": acts,
+            "activities": acts, "weather": _extract_weather(rows, grid) if grid else {},
         })
     wb.close()
     return trips
@@ -344,12 +380,22 @@ def parse_overseas(path: str | Path, title: str = "파리 여행") -> dict:
     if grid and grid["col_to_date"]:
         ds = sorted(grid["col_to_date"].values())
         start, end = ds[0], ds[-1]
+    checklist = []
+    for ws2 in wb.worksheets[1:]:
+        if "준비물" in ws2.title:
+            for r in ws2.iter_rows(values_only=True):
+                for v in r:
+                    if v and _clean(v):
+                        checklist.append(_clean(v)[:80])
+                        break
+            break
     wb.close()
     cities = ["파리"]
     return {
         "title": title, "start": start or (_date(year, 7, 1) if year else None), "end": end,
         "trip_type": "overseas", "regions": "해외", "cities": cities,
         "members": [], "notes": f"출처: {path.name}", "activities": acts,
+        "weather": _extract_weather(rows, grid) if grid else {}, "checklist": checklist,
     }
 
 

@@ -56,6 +56,13 @@ def widgets():
     board = [dict(r) for r in db.query(
         "SELECT * FROM board_posts WHERE deleted_at IS NULL ORDER BY pinned DESC, posted_at DESC LIMIT 5")]
     gam = [dict(r) for r in db.query("SELECT * FROM gamification ORDER BY points DESC LIMIT 3")]
+    # 다음 여행 상시 D-Day(§7 D-15) — 가장 가까운 미래 여행
+    nt = db.query_one("SELECT id, title, start_date, end_date FROM trips WHERE start_date >= ? ORDER BY start_date ASC LIMIT 1", (today,))
+    next_trip = None
+    if nt:
+        info = utils.dday_info(nt["start_date"], False)
+        next_trip = {"id": nt["id"], "title": nt["title"], "start_date": nt["start_date"],
+                     "end_date": nt["end_date"], "dday": info.get("dday", ""), "days": info.get("days")}
     return {
         "today": today,
         "events": events,
@@ -64,15 +71,18 @@ def widgets():
         "board": board,
         "gamification": gam,
         "key_dates": _key_dates_upcoming(),
+        "next_trip": next_trip,
     }
 
 
 @router.get("/ambient")
 def ambient():
-    """앰비언트 슬라이드쇼 소스(아이 일기 사진·과거 오늘)."""
-    photos = [dict(r) for r in db.query(
-        "SELECT m.id, m.rel_path FROM diary_kid_media m JOIN diary_kid_entries e ON m.entry_id=e.id "
-        "WHERE m.role IN ('cropped','original') AND e.deleted_at IS NULL ORDER BY e.diary_date DESC LIMIT 30")]
+    """앰비언트 슬라이드쇼 소스(아이 일기 사진·여행 사진·과거 오늘)."""
+    photos = [{"kind": "kid", "id": r["id"]} for r in db.query(
+        "SELECT m.id FROM diary_kid_media m JOIN diary_kid_entries e ON m.entry_id=e.id "
+        "WHERE m.role IN ('cropped','original') AND e.deleted_at IS NULL ORDER BY e.diary_date DESC LIMIT 20")]
+    photos += [{"kind": "trip", "id": r["id"]} for r in db.query(
+        "SELECT p.id FROM trip_photos p JOIN trips t ON p.trip_id=t.id ORDER BY t.start_date DESC, p.sort_order LIMIT 20")]
     return {"photos": photos, "key_dates": _key_dates_upcoming()}
 
 

@@ -165,6 +165,15 @@
   .tp-photo{position:relative}
   .tp-photo img{cursor:zoom-in}
   @media(max-width:600px){.tp-time{min-width:0}.tp-day{padding-left:8px}}
+  .tp-timeline{padding-left:18px;border-left:3px solid var(--accent-soft,#fde8ee);margin:4px 0 4px 6px}
+  .tp-tl-item{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;margin-bottom:12px;background:var(--card,#fff);border:1px solid var(--line);border-radius:12px}
+  .tp-tl-img{width:84px;height:64px;object-fit:cover;border-radius:8px;flex:none;background:var(--accent-soft,#fde8ee)}
+  @media print{
+    nav,#tabs,.card button,.card input,.card select,.card textarea,#tpTplMsg{display:none !important}
+    body{background:#fff !important}
+    .card{box-shadow:none !important;border:0 !important;margin:0 !important;page-break-inside:avoid}
+    .tp-day{page-break-inside:avoid}
+  }
   /* ── 홈 여행 위젯(모듈 12 단계5) — 3등분: 다가올 여행·방문도시 지도·통계 ── */
   .hm-trips{display:grid;grid-template-columns:1fr 1.2fr 1fr;gap:16px;margin-top:10px;align-items:start}
   .hm-sub{font-size:13px;color:var(--sub);font-weight:700;margin:0 0 6px}
@@ -182,6 +191,6 @@
 
 <div class="ambient" id="ambient"><img id="ambientImg" alt="" /><div class="dday" id="ambientDday"></div></div>
 
-<script type="module" src="/static/js/main.js?v=137"></script>
+<script type="module" src="/static/js/main.js?v=138"></script>
 </body>
 </html>

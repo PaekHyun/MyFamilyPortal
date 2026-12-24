@@ -173,7 +173,8 @@ def _dday(start_date: str | None) -> dict:
 def list_trips(trip_type: str | None = None, q: str | None = None, limit: int = 200):
     """여행 목록 — trip_type(domestic/overseas)·검색어(q) 필터. 최신 시작일 순."""
     _ensure_cities_seeded()
-    sql = ("SELECT t.*, (SELECT COUNT(*) FROM trip_photos p WHERE p.trip_id=t.id) AS photo_count "
+    sql = ("SELECT t.*, (SELECT COUNT(*) FROM trip_photos p WHERE p.trip_id=t.id) AS photo_count, "
+           "(SELECT p.id FROM trip_photos p WHERE p.trip_id=t.id ORDER BY p.sort_order, p.id LIMIT 1) AS cover_photo_id "
            "FROM trips t")
     conds, params = [], []
     if trip_type in _TRIP_TYPES:
@@ -232,12 +233,17 @@ def stats():
                 by_region[reg] = by_region.get(reg, 0) + 1
         total_cost += r["total_cost"] or 0
     top_cities = sorted(visits.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
+    # 카테고리별 지출(일정 price 합계) + 여행별 일정 비용 합계
+    by_category: dict = {}
+    for r in db.query("SELECT category, COALESCE(SUM(price),0) AS s FROM trip_activities GROUP BY category"):
+        if r["s"]:
+            by_category[r["category"]] = r["s"]
     return {
         "total_trips": total, "domestic": domestic, "overseas": overseas,
         "total_city_visits": total_visits, "distinct_cities": len(visits),
         "by_year": dict(sorted(by_year.items())), "by_region": dict(sorted(by_region.items(), key=lambda kv: -kv[1])),
         "top_cities": [{"city": c, "count": n} for c, n in top_cities],
-        "total_cost": total_cost,
+        "total_cost": total_cost, "by_category": by_category,
     }
 
 
@@ -350,6 +356,27 @@ async def import_xlsx(file: UploadFile = File(...), trip_type: str = "auto", for
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
+# ── 체크리스트 템플릿(여행 유형별 기본 준비물) ──
+_CHECKLIST_TEMPLATES = {
+    "domestic": ["짐 꾸리기", "교통 예약·티켓 확인", "숙소 체크인 시간 확인", "기상청 날씨 확인",
+                 "충전기·배터리 챙기기", "간식·물", "현금·카드 준비"],
+    "overseas": ["여권·비자 유효기간 확인", "항공권 예약", "숙소 예약", "여행자 보험 가입",
+                 "환전·해외결제 카드", "현지 교통패스", "어댑터·변압기", "입국 서류(전자신고)"],
+}
+
+
+def _ensure_checklist(tid: int, ttype: str) -> list:
+    """체크리스트가 없으면 유형별 템플릿으로 자동 생성(멱등)."""
+    rows = db.query("SELECT * FROM trip_checklist WHERE trip_id=? ORDER BY sort_order, id", (tid,))
+    if rows:
+        return [dict(r) for r in rows]
+    with db.tx() as c:
+        for i, label in enumerate(_CHECKLIST_TEMPLATES.get(ttype, _CHECKLIST_TEMPLATES["domestic"])):
+            c.execute("INSERT INTO trip_checklist(trip_id, label, done, sort_order, created_at) VALUES (?,?,?,?,?)",
+                      (tid, label, 0, i, utils.now_iso()))
+    return [dict(r) for r in db.query("SELECT * FROM trip_checklist WHERE trip_id=? ORDER BY sort_order, id", (tid,))]
+
+
 @router.get("/{tid}")
 def get_trip(tid: int):
     """여행 상세 — 기본정보 + 날짜별 일정(day_index 그룹) + 사진."""
@@ -372,6 +399,21 @@ def get_trip(tid: int):
     trip["days"] = list(days.values())
     trip["activities"] = acts
     trip["photos"] = photos
+    # 맛집(1)·숙소(4): 카테고리별 일정에서 파생 — 별도 테이블 불필요
+    trip["restaurants"] = [a for a in acts if a.get("category") == "food"]
+    trip["stays"] = [a for a in acts if a.get("category") == "stay"]
+    # 경비(2): 카테고리별 price 합계 + 일정 합계
+    by_cat: dict = {}
+    for a in acts:
+        if a.get("price"):
+            by_cat[a["category"]] = by_cat.get(a["category"], 0) + a["price"]
+    trip["cost_by_category"] = by_cat
+    trip["activity_cost_total"] = sum(by_cat.values())
+    # 날씨(5): 날짜별 메모 맵
+    trip["weather"] = {r["date"]: r["weather"] for r in
+                       db.query("SELECT date, weather FROM trip_weather WHERE trip_id=?", (tid,)) if r["weather"]}
+    # 체크리스트(3): 없으면 유형별 템플릿 자동 생성
+    trip["checklist"] = _ensure_checklist(tid, trip.get("trip_type") or "domestic")
     return {"trip": trip}
 
 
@@ -589,3 +631,76 @@ def update_photo(pid: int, payload: dict):
         with db.tx() as c:
             c.execute(f"UPDATE trip_photos SET {', '.join(sets)} WHERE id = ?", tuple(params))
     return {"ok": True}
+
+
+# ── 체크리스트(3) / 날씨(5) / PDF 내보내기(11) ──────────────────────────────
+@router.post("/{tid}/checklist")
+def add_checklist(tid: int, payload: dict):
+    if not db.query_one("SELECT id FROM trips WHERE id=?", (tid,)):
+        raise HTTPException(404, "여행을 찾을 수 없습니다")
+    label = (payload.get("label") or "").strip()
+    if not label:
+        raise HTTPException(400, "항목을 입력하세요")
+    nxt = (db.query_one("SELECT COALESCE(MAX(sort_order),-1)+1 AS n FROM trip_checklist WHERE trip_id=?", (tid,)) or {})["n"]
+    with db.tx() as c:
+        c.execute("INSERT INTO trip_checklist(trip_id, group_name, label, done, sort_order, created_at) VALUES (?,?,?,?,?,?)",
+                  (tid, payload.get("group_name"), label, 0, nxt, utils.now_iso()))
+    return {"ok": True}
+
+
+@router.patch("/checklist/{cid}")
+def toggle_checklist(cid: int, payload: dict):
+    row = db.query_one("SELECT * FROM trip_checklist WHERE id=?", (cid,))
+    if not row:
+        raise HTTPException(404, "체크리스트 항목을 찾을 수 없습니다")
+    done = 1 if payload.get("done") else 0
+    with db.tx() as c:
+        c.execute("UPDATE trip_checklist SET done=? WHERE id=?", (done, cid))
+    return {"ok": True, "done": bool(done)}
+
+
+@router.delete("/checklist/{cid}")
+def delete_checklist(cid: int):
+    with db.tx() as c:
+        c.execute("DELETE FROM trip_checklist WHERE id=?", (cid,))
+    return {"ok": True}
+
+
+@router.patch("/{tid}/weather")
+def set_weather(tid: int, payload: dict):
+    """날짜별 날씨·기온 메모 저장(빈 문자열이면 삭제)."""
+    if not db.query_one("SELECT id FROM trips WHERE id=?", (tid,)):
+        raise HTTPException(404, "여행을 찾을 수 없습니다")
+    d = (payload.get("date") or "").strip()
+    if not d:
+        raise HTTPException(400, "날짜를 입력하세요")
+    w = (payload.get("weather") or "").strip()
+    with db.tx() as c:
+        if w:
+            c.execute("INSERT INTO trip_weather(trip_id, date, weather) VALUES (?,?,?) "
+                      "ON CONFLICT(trip_id, date) DO UPDATE SET weather=excluded.weather", (tid, d, w))
+        else:
+            c.execute("DELETE FROM trip_weather WHERE trip_id=? AND date=?", (tid, d))
+    return {"ok": True}
+
+
+@router.post("/{tid}/export")
+def export_trip_pdf(tid: int):
+    """여행 PDF 내보내기(11) — 일정+사진. album_exports에 modules='trips'로 이력 등록."""
+    from .. import trip_pdf
+    try:
+        pdf, rel = trip_pdf.build_trip_pdf(tid)
+    except FileNotFoundError:
+        raise HTTPException(404, "여행을 찾을 수 없습니다")
+    except ImportError as e:
+        raise HTTPException(503, f"서버에 reportlab이 설치되어 있지 않아요 — 'pip install reportlab' 후 서버 재시작 ({type(e).__name__})")
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(500, f"PDF 생성 실패 — {type(e).__name__}: {e}")
+    with db.tx() as c:
+        cur = c.execute("INSERT INTO album_exports(date_from, date_to, modules, rel_path, bytes, status, created_at) "
+                        "VALUES (?,?,?,?,?,?,?)",
+                        (db.query_one("SELECT start_date, end_date FROM trips WHERE id=?", (tid,))["start_date"],
+                         (db.query_one("SELECT start_date, end_date FROM trips WHERE id=?", (tid,))["end_date"] or ""),
+                         "trips", rel, len(pdf), "done", utils.now_iso()))
+        eid = cur.lastrowid
+    return {"id": eid, "rel_path": rel, "bytes": len(pdf)}

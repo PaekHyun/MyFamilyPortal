@@ -1,0 +1,184 @@
+# -*- coding: utf-8 -*-
+"""모듈 12 여행 PDF 내보내기(§7 C-11) — 일정 + 사진.
+
+reportlab + Paperlogy(앨범과 동일 폰트 등록 재사용). 표지 → 날짜별 일정 → 사진.
+폰트에 없는 글리프(이모지·한자)는 공백으로 렌더되므로 문자열은 한글·ASCII만 사용한다.
+"""
+from __future__ import annotations
+
+import io
+import re
+
+from . import config, db, utils
+from .modules.album import _register_fonts
+
+_CAT_LABEL = {"sight": "관람", "food": "식사", "stay": "숙소", "transit": "이동", "etc": "기타"}
+
+
+def _clean(s: str) -> str:
+    """PDF 폰트에 없는 문자(이모지 등)는 공백으로 — NUL·한자 방지."""
+    if not s:
+        return ""
+    s = re.sub(r"[\U0001F000-\U0001FAFF\u2600-\u27BF]", " ", str(s))
+    s = re.sub(r"[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]", "", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def build_trip_pdf(tid: int) -> tuple[bytes, str]:
+    """여행 1건을 PDF로 생성해 exports/ 에 저장 → (바이트, rel_path)."""
+    row = db.query_one("SELECT * FROM trips WHERE id=?", (tid,))
+    if not row:
+        raise FileNotFoundError("여행을 찾을 수 없습니다")
+    trip = dict(row)
+    acts = [dict(a) for a in db.query(
+        "SELECT * FROM trip_activities WHERE trip_id=? ORDER BY day_index, sort_order, id", (tid,))]
+    photos = [dict(p) for p in db.query(
+        "SELECT * FROM trip_photos WHERE trip_id=? ORDER BY sort_order, id", (tid,))]
+
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.units import mm
+    from reportlab.lib.colors import HexColor
+    from reportlab.lib.utils import ImageReader
+    from reportlab.pdfgen import canvas
+    from reportlab.platypus import Paragraph
+    from reportlab.lib.styles import ParagraphStyle
+
+    f_body, f_med, f_bold = _register_fonts()
+    W, H = A4
+    M = 18 * mm
+    ink, sub, accent = HexColor("#5d4037"), HexColor("#8a7a70"), HexColor("#e8a2b4")
+
+    class NumberedCanvas(canvas.Canvas):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **kw)
+            self._saved = []
+
+        def showPage(self):
+            self._saved.append(dict(self.__dict__))
+            self._startPage()
+
+        def save(self):
+            total = len(self._saved)
+            for state in self._saved:
+                self.__dict__.update(state)
+                if self._pageNumber > 1:
+                    self.setFont(f_body, 8)
+                    self.setFillColor(sub)
+                    self.drawCentredString(W / 2, 12 * mm, f"{self._pageNumber - 1} / {total - 1}")
+                super().showPage()
+            super().save()
+
+    buf = io.BytesIO()
+    cv = NumberedCanvas(buf, pagesize=A4)
+    cv.setTitle(_clean(trip.get("title") or "여행"))
+
+    def para(text, font=f_body, size=10, color=ink, leading=None):
+        st = ParagraphStyle("p", fontName=font, fontSize=size, leading=leading or size + 4, textColor=color)
+        return Paragraph(_clean(text).replace("&", "&amp;") or " ", st)
+
+    def draw_para(p, x, y, w):
+        wdt, hgt = p.wrap(w, H)
+        p.drawOn(cv, x, y - hgt)
+        return hgt
+
+    # ── 표지 ──
+    cv.setFillColor(accent)
+    cv.rect(0, H - 26 * mm, W, 26 * mm, stroke=0, fill=1)
+    cv.setFillColor(HexColor("#ffffff"))
+    cv.setFont(f_bold, 11)
+    cv.drawString(M, H - 16 * mm, "MY FAMILY PORTAL - TRAVEL")
+    cv.setFillColor(ink)
+    cv.setFont(f_bold, 24)
+    cv.drawString(M, H - 52 * mm, _clean(trip.get("title") or "여행")[:40])
+    meta = []
+    if trip.get("start_date"):
+        meta.append(f"{trip['start_date']} ~ {trip.get('end_date') or trip['start_date']}")
+    if trip.get("cities"):
+        meta.append(_clean(trip["cities"]))
+    if trip.get("regions"):
+        meta.append(_clean(trip["regions"]))
+    if trip.get("transport"):
+        meta.append(f"수단: {_clean(trip['transport'])}")
+    if trip.get("lodging"):
+        meta.append(f"숙소: {_clean(trip['lodging'])}")
+    if trip.get("total_cost"):
+        meta.append(f"총 경비: {int(trip['total_cost']):,}원")
+    y = H - 68 * mm
+    for line in meta:
+        cv.setFont(f_med, 12)
+        cv.setFillColor(sub)
+        cv.drawString(M, y, _clean(line))
+        y -= 8 * mm
+    if trip.get("notes"):
+        y -= 4 * mm
+        y -= draw_para(para(trip["notes"], size=10, color=sub), M, y, W - 2 * M)
+    cv.showPage()
+
+    # ── 날짜별 일정 ──
+    days: dict = {}
+    for a in acts:
+        days.setdefault(a.get("date") or f"day{a.get('day_index')}", []).append(a)
+    y = H - M
+    for dkey, items in days.items():
+        label = dkey if "-" in dkey else f"{dkey}일차"
+        if y < M + 16 * mm:
+            cv.showPage()
+            y = H - M
+        cv.setFont(f_bold, 13)
+        cv.setFillColor(ink)
+        cv.drawString(M, y, label)
+        y -= 7 * mm
+        for a in items:
+            if y < M + 14 * mm:
+                cv.showPage()
+                y = H - M
+            head = " ".join(x for x in [a.get("time_slot") or "", _CAT_LABEL.get(a.get("category"), ""),
+                                        _clean(a.get("title") or "")] if x)
+            if a.get("price"):
+                head += f"  ({int(a['price']):,}원)"
+            y -= draw_para(para(head, font=f_med, size=11), M, y, W - 2 * M)
+            if a.get("detail"):
+                y -= draw_para(para(a["detail"], size=10, color=sub), M + 4 * mm, y, W - 2 * M - 4 * mm)
+            if a.get("place_link"):
+                y -= draw_para(para(a["place_link"], size=9, color=sub), M + 4 * mm, y, W - 2 * M - 4 * mm)
+            y -= 2 * mm
+    if not acts:
+        y -= draw_para(para("일정 기록이 없습니다.", size=10, color=sub), M, y, W - 2 * M)
+    cv.showPage()
+
+    # ── 사진 ──
+    if photos:
+        y = H - M
+        cv.setFont(f_bold, 13)
+        cv.setFillColor(ink)
+        cv.drawString(M, y, f"사진 ({len(photos)}장)")
+        y -= 10 * mm
+        for p in photos:
+            fp = utils.abs_path(p["rel_path"])
+            if not fp.exists():
+                continue
+            if y < M + 62 * mm:
+                cv.showPage()
+                y = H - M
+            try:
+                ir = ImageReader(str(fp))
+                iw, ih = ir.getSize()
+                box_w, box_h = W - 2 * M, 58 * mm
+                scale = min(box_w / iw, box_h / ih)
+                cv.drawImage(ir, M, y - box_h, width=iw * scale, height=ih * scale, preserveAspectRatio=True, mask="auto")
+            except Exception:  # noqa: BLE001 — 손상 파일은 건너뜀
+                continue
+            y -= box_h + 3 * mm
+            if p.get("caption"):
+                y -= draw_para(para(p["caption"], size=9, color=sub), M, y, W - 2 * M)
+                y -= 3 * mm
+        cv.showPage()
+
+    cv.save()
+    pdf = buf.getvalue()
+    ts = utils.now_iso()[:19].replace("-", "").replace(":", "").replace("T", "-")
+    rel = f"exports/여행 내보내기 {ts}-{tid}_Trip.pdf"
+    fp = config.FILES_DIR / rel
+    fp.parent.mkdir(parents=True, exist_ok=True)
+    fp.write_bytes(pdf)
+    return pdf, rel
