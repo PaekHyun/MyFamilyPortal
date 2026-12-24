@@ -133,6 +133,7 @@ def build_trip_pdf(tid: int) -> tuple[bytes, str]:
         if y < M + 18 * mm:
             cv.showPage()
             y = H - M
+        y -= 12 * mm  # 이전 섹션 마지막 내용과 밴드 사이의 여백
         cv.setFillColor(band_fill)
         cv.roundRect(M, y - 8.5 * mm, W - 2 * M, 9 * mm, 2.5 * mm, stroke=0, fill=1)
         cv.setFillColor(accent)
