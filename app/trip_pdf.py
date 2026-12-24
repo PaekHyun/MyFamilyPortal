@@ -34,6 +34,10 @@ def build_trip_pdf(tid: int) -> tuple[bytes, str]:
         "SELECT * FROM trip_activities WHERE trip_id=? ORDER BY day_index, sort_order, id", (tid,))]
     photos = [dict(p) for p in db.query(
         "SELECT * FROM trip_photos WHERE trip_id=? ORDER BY sort_order, id", (tid,))]
+    places = [dict(p) for p in db.query(
+        "SELECT * FROM trip_places WHERE trip_id=? ORDER BY date, sort_order, id", (tid,))]
+    checklist = [dict(c) for c in db.query(
+        "SELECT * FROM trip_checklist WHERE trip_id=? ORDER BY sort_order, id", (tid,))]
 
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.units import mm
@@ -119,17 +123,22 @@ def build_trip_pdf(tid: int) -> tuple[bytes, str]:
     for a in acts:
         days.setdefault(a.get("date") or f"day{a.get('day_index')}", []).append(a)
     y = H - M
+    first_day = True
     for dkey, items in days.items():
         label = dkey if "-" in dkey else f"{dkey}일차"
-        if y < M + 16 * mm:
+        # 날짜 헤더는 이전 날짜 마지막 일정과 겹치지 않게 충분한 여백을 둔다
+        if (not first_day and y < M + 30 * mm) or y < M + 22 * mm:
             cv.showPage()
             y = H - M
+        elif not first_day:
+            y -= 5 * mm
+        first_day = False
         cv.setFont(f_bold, 13)
         cv.setFillColor(ink)
         cv.drawString(M, y, label)
-        y -= 7 * mm
+        y -= 10 * mm
         for a in items:
-            if y < M + 14 * mm:
+            if y < M + 18 * mm:
                 cv.showPage()
                 y = H - M
             head = " ".join(x for x in [a.get("time_slot") or "", _CAT_LABEL.get(a.get("category"), ""),
@@ -137,13 +146,44 @@ def build_trip_pdf(tid: int) -> tuple[bytes, str]:
             if a.get("price"):
                 head += f"  ({int(a['price']):,}원)"
             y -= draw_para(para(head, font=f_med, size=11), M, y, W - 2 * M)
+            y -= 1.5 * mm
             if a.get("detail"):
                 y -= draw_para(para(a["detail"], size=10, color=sub), M + 4 * mm, y, W - 2 * M - 4 * mm)
+                y -= 1.5 * mm
             if a.get("place_link"):
                 y -= draw_para(para(a["place_link"], size=9, color=sub), M + 4 * mm, y, W - 2 * M - 4 * mm)
-            y -= 2 * mm
+            y -= 3.5 * mm
     if not acts:
         y -= draw_para(para("일정 기록이 없습니다.", size=10, color=sub), M, y, W - 2 * M)
+
+    def pdf_section(title, lines):
+        nonlocal y
+        if not lines:
+            return
+        if y < M + 24 * mm:
+            cv.showPage()
+            y = H - M
+        y -= 4 * mm
+        cv.setFont(f_bold, 13)
+        cv.setFillColor(ink)
+        cv.drawString(M, y, title)
+        y -= 10 * mm
+        for line in lines:
+            if y < M + 14 * mm:
+                cv.showPage()
+                y = H - M
+            y -= draw_para(para(line, size=10), M, y, W - 2 * M)
+            y -= 2 * mm
+
+    pdf_section("🍽 맛집", [f"{p.get('date') or ''}  {p.get('title') or ''}"
+                            f"{f"  ({int(p['price']):,}원)" if p.get('price') else ''}"
+                            f"{'  — ' + p['detail'] if p.get('detail') else ''}"
+                            for p in places if p.get("kind") == "food"])
+    pdf_section("🏨 숙소", [f"{p.get('date') or ''}  {p.get('title') or ''}"
+                            f"{f"  ({int(p['price']):,}원)" if p.get('price') else ''}"
+                            f"{'  — ' + p['detail'] if p.get('detail') else ''}"
+                            for p in places if p.get("kind") == "stay"])
+    pdf_section("🎒 준비물 체크리스트", [f"{'[x]' if c.get('done') else '[ ]'}  {c.get('label') or ''}" for c in checklist])
     cv.showPage()
 
     # ── 사진 ──

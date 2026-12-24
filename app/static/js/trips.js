@@ -424,10 +424,10 @@ async function viewTripDetail(tid) {
     <div class="card" style="margin-bottom:14px">
       <h3 style="margin:0">🍽 맛집 <span class="muted" style="font-weight:400" id="tpPlaceCount-food">(${t.restaurants.length}곳)</span></h3>
       <div style="margin-top:8px" id="tpPlaceList-food">${t.restaurants.map(placeRow).join("") || `<div class="muted">아직 없어요 — 아래에서 추가해 보세요.</div>`}</div>
-      <div style="border-top:1px dashed var(--border);margin-top:14px;padding-top:12px">
+      <div class="tp-add-form" style="border-top:1px dashed var(--border);margin-top:14px;padding-top:12px">
         <div class="muted" style="margin-bottom:8px;font-weight:700">➕ 새 맛집 추가</div>
       <div class="row" style="gap:6px;margin-top:0;flex-wrap:wrap">
-        <input type="date" data-place-date="food" style="width:150px" />
+        <input data-place-date="food" inputmode="numeric" placeholder="날짜 (예: 3/1)" style="width:150px" />
         <input data-place-title="food" placeholder="맛집 이름 *" class="grow" style="min-width:140px" />
         <input data-place-link="food" placeholder="지도 링크 (선택)" class="grow" style="min-width:140px" />
         <input type="number" min="0" data-place-price="food" placeholder="가격(원)" style="width:110px" />
@@ -438,10 +438,10 @@ async function viewTripDetail(tid) {
     <div class="card" style="margin-bottom:14px">
       <h3 style="margin:0">🏨 숙소 <span class="muted" style="font-weight:400" id="tpPlaceCount-stay">(${t.stays.length}곳)</span></h3>
       <div style="margin-top:8px" id="tpPlaceList-stay">${t.stays.map(placeRow).join("") || `<div class="muted">아직 없어요 — 아래에서 추가해 보세요.</div>`}</div>
-      <div style="border-top:1px dashed var(--border);margin-top:14px;padding-top:12px">
+      <div class="tp-add-form" style="border-top:1px dashed var(--border);margin-top:14px;padding-top:12px">
         <div class="muted" style="margin-bottom:8px;font-weight:700">➕ 새 숙소 추가</div>
       <div class="row" style="gap:6px;margin-top:0;flex-wrap:wrap">
-        <input type="date" data-place-date="stay" style="width:150px" />
+        <input data-place-date="stay" inputmode="numeric" placeholder="날짜 (예: 3/1)" style="width:150px" />
         <input data-place-title="stay" placeholder="숙소 이름 *" class="grow" style="min-width:140px" />
         <input data-place-link="stay" placeholder="지도 링크 (선택)" class="grow" style="min-width:140px" />
         <input type="number" min="0" data-place-price="stay" placeholder="가격(원)" style="width:110px" />
@@ -453,7 +453,7 @@ async function viewTripDetail(tid) {
         <h3 style="margin:0">🎒 준비물 체크리스트 <span class="muted" style="font-weight:400" id="tpCkCount">(${(t.checklist || []).filter((c) => c.done).length}/${(t.checklist || []).length})</span></h3>
       </div>
       <div style="margin-top:8px" id="tpCkList">${(t.checklist || []).map((c) => `<label class="row" style="gap:8px;padding:4px 0;cursor:pointer"><input type="checkbox" data-ck="${c.id}" ${c.done ? "checked" : ""} /><span class="tp-ck-label" style="${c.done ? "text-decoration:line-through;color:var(--sub)" : ""}">${esc(c.label)}</span><button class="ghost" data-ckdel="${c.id}" style="padding:1px 7px;margin-left:auto;color:var(--warn)">✕</button></label>`).join("") || `<div class="muted">항목이 없어요.</div>`}</div>
-      <div style="border-top:1px dashed var(--border);margin-top:12px;padding-top:12px">
+      <div class="tp-add-form" style="border-top:1px dashed var(--border);margin-top:12px;padding-top:12px">
         <div class="muted" style="margin-bottom:8px;font-weight:700">➕ 새 준비물 추가</div>
         <div class="row" style="gap:6px">
           <input class="grow" id="tpCkNew" placeholder="항목 추가" style="min-width:160px" />
@@ -545,12 +545,22 @@ async function viewTripDetail(tid) {
     if (listEl && cnt) cnt.textContent = `(${listEl.querySelectorAll(".tp-act").length}곳)`;
   };
   bindPlaceRows(placeListEl("food")); bindPlaceRows(placeListEl("stay"));
+  const parsePlaceDate = (raw) => {
+    // "3/1", "3.1", "2027-03-01", "20270301" → ISO. 연도 없으면 여행 시작 연도.
+    const s = String(raw || "").trim();
+    const year0 = (t.start_date || "").slice(0, 4);
+    let m = s.match(/^(\d{4})[-/.]?(\d{1,2})[-/.]?(\d{1,2})$/);
+    if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+    m = s.match(/^(\d{1,2})[-/.](\d{1,2})$/);
+    if (m && year0) return `${year0}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`;
+    return null;
+  };
   v.querySelectorAll("[data-place-add]").forEach((b) => b.onclick = async () => {
     const kind = b.dataset.placeAdd;
     const titleEl = v.querySelector(`[data-place-title="${kind}"]`);
     const title = titleEl.value.trim();
-    const date = v.querySelector(`[data-place-date="${kind}"]`).value;
-    if (!title || !date) { alert("제목과 날짜를 입력하세요."); return; }
+    const date = parsePlaceDate(v.querySelector(`[data-place-date="${kind}"]`).value);
+    if (!title || !date) { alert("제목과 날짜를 입력하세요. 날짜는 예: 3/1"); return; }
     try {
       const link = v.querySelector(`[data-place-link="${kind}"]`).value.trim() || null;
       const priceVal = v.querySelector(`[data-place-price="${kind}"]`).value;
