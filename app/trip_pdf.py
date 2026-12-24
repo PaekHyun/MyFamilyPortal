@@ -118,81 +118,96 @@ def build_trip_pdf(tid: int) -> tuple[bytes, str]:
         y -= draw_para(para(trip["notes"], size=10, color=sub), M, y, W - 2 * M)
     cv.showPage()
 
-    # ── 날짜별 일정 ──
+    # ── 날짜별 일정 (웹 인쇄와 같은 카드·밴드 스타일) ──
+    card_fill = HexColor("#fff8f0")
+    band_fill = HexColor("#fde8ee")
+    accent_dark = HexColor("#c96f8a")
     days: dict = {}
     for a in acts:
         days.setdefault(a.get("date") or f"day{a.get('day_index')}", []).append(a)
     y = H - M
+
+    def header_bar(text, size=14):
+        """밴드 배경 + 왼쪽 액센트 바를 단 섹션 헤더. y를 헤더 아래로 이동."""
+        nonlocal y
+        if y < M + 18 * mm:
+            cv.showPage()
+            y = H - M
+        cv.setFillColor(band_fill)
+        cv.roundRect(M, y - 8.5 * mm, W - 2 * M, 9 * mm, 2.5 * mm, stroke=0, fill=1)
+        cv.setFillColor(accent)
+        cv.roundRect(M, y - 8.5 * mm, 3.5 * mm, 9 * mm, 1.5 * mm, stroke=0, fill=1)
+        cv.setFont(f_bold, size)
+        cv.setFillColor(ink)
+        cv.drawString(M + 8 * mm, y - 6 * mm, text)
+        y -= 16 * mm
+
+    def card_row(text, indent=0, size=11, font=f_body, color=ink, gap=2.2):
+        nonlocal y
+        if y < M + 14 * mm:
+            cv.showPage()
+            y = H - M
+        y -= draw_para(para(text, font=font, size=size, color=color), M + indent, y, W - 2 * M - indent)
+        y -= gap * mm
+
+    header_bar("| 일정")
     first_day = True
     for dkey, items in days.items():
         label = dkey if "-" in dkey else f"{dkey}일차"
-        # 날짜 헤더는 이전 날짜 마지막 일정과 겹치지 않게 충분한 여백을 둔다
-        if (not first_day and y < M + 30 * mm) or y < M + 22 * mm:
+        # 날짜 헤더: 이전 날짜 마지막 일정과의 간격을 날짜→첫 일정 간격보다
+        # 넉넉하게 둔다(날짜 헤더 위 14mm + 아래 9mm).
+        if (not first_day and y < M + 36 * mm) or y < M + 24 * mm:
             cv.showPage()
             y = H - M
         elif not first_day:
-            y -= 5 * mm
+            y -= 18 * mm
         first_day = False
-        cv.setFont(f_bold, 13)
-        cv.setFillColor(ink)
-        cv.drawString(M, y, label)
-        y -= 10 * mm
+        cv.setFont(f_bold, 12)
+        cv.setFillColor(accent_dark)
+        cv.drawString(M + 4 * mm, y, label)
+        y -= 8 * mm
         for a in items:
-            if y < M + 18 * mm:
-                cv.showPage()
-                y = H - M
             head = " ".join(x for x in [a.get("time_slot") or "", _CAT_LABEL.get(a.get("category"), ""),
                                         _clean(a.get("title") or "")] if x)
             if a.get("price"):
                 head += f"  ({int(a['price']):,}원)"
-            y -= draw_para(para(head, font=f_med, size=11), M, y, W - 2 * M)
-            y -= 1.5 * mm
+            card_row(head, indent=4, font=f_med, size=11, gap=1.2)
             if a.get("detail"):
-                y -= draw_para(para(a["detail"], size=10, color=sub), M + 4 * mm, y, W - 2 * M - 4 * mm)
-                y -= 1.5 * mm
+                card_row(a["detail"], indent=8, size=10, color=sub, gap=1.2)
             if a.get("place_link"):
-                y -= draw_para(para(a["place_link"], size=9, color=sub), M + 4 * mm, y, W - 2 * M - 4 * mm)
-            y -= 3.5 * mm
+                card_row(a["place_link"], indent=8, size=9, color=sub, gap=2.2)
     if not acts:
-        y -= draw_para(para("일정 기록이 없습니다.", size=10, color=sub), M, y, W - 2 * M)
+        card_row("일정 기록이 없습니다.", indent=4, color=sub)
 
     def pdf_section(title, lines):
-        nonlocal y
         if not lines:
             return
-        if y < M + 24 * mm:
-            cv.showPage()
-            y = H - M
-        y -= 4 * mm
-        cv.setFont(f_bold, 13)
-        cv.setFillColor(ink)
-        cv.drawString(M, y, title)
-        y -= 10 * mm
+        header_bar(title)
         for line in lines:
-            if y < M + 14 * mm:
-                cv.showPage()
-                y = H - M
-            y -= draw_para(para(line, size=10), M, y, W - 2 * M)
-            y -= 2 * mm
+            card_row(line, indent=4, size=10.5, gap=2.2)
 
-    pdf_section("🍽 맛집", [f"{p.get('date') or ''}  {p.get('title') or ''}"
+    pdf_section("| 맛집", [f"{p.get('date') or ''}  {p.get('title') or ''}"
                             f"{f"  ({int(p['price']):,}원)" if p.get('price') else ''}"
                             f"{'  — ' + p['detail'] if p.get('detail') else ''}"
                             for p in places if p.get("kind") == "food"])
-    pdf_section("🏨 숙소", [f"{p.get('date') or ''}  {p.get('title') or ''}"
+    pdf_section("| 숙소", [f"{p.get('date') or ''}  {p.get('title') or ''}"
                             f"{f"  ({int(p['price']):,}원)" if p.get('price') else ''}"
                             f"{'  — ' + p['detail'] if p.get('detail') else ''}"
                             for p in places if p.get("kind") == "stay"])
-    pdf_section("🎒 준비물 체크리스트", [f"{'[x]' if c.get('done') else '[ ]'}  {c.get('label') or ''}" for c in checklist])
+    pdf_section("| 준비물 체크리스트", [f"{'[x]' if c.get('done') else '[ ]'}  {c.get('label') or ''}" for c in checklist])
     cv.showPage()
 
     # ── 사진 ──
     if photos:
         y = H - M
-        cv.setFont(f_bold, 13)
+        cv.setFillColor(band_fill)
+        cv.roundRect(M, y - 8.5 * mm, W - 2 * M, 9 * mm, 2.5 * mm, stroke=0, fill=1)
+        cv.setFillColor(accent)
+        cv.roundRect(M, y - 8.5 * mm, 3.5 * mm, 9 * mm, 1.5 * mm, stroke=0, fill=1)
+        cv.setFont(f_bold, 14)
         cv.setFillColor(ink)
-        cv.drawString(M, y, f"사진 ({len(photos)}장)")
-        y -= 10 * mm
+        cv.drawString(M + 8 * mm, y - 6 * mm, f"| 사진 ({len(photos)}장)")
+        y -= 16 * mm
         for p in photos:
             fp = utils.abs_path(p["rel_path"])
             if not fp.exists():
