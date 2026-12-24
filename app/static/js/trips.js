@@ -21,6 +21,8 @@ const koDate = (s) => {
 };
 const fmtRange = (t) => (!t.start_date ? "" : t.start_date === t.end_date ? koDate(t.start_date) : `${koDate(t.start_date)} ~ ${koDate(t.end_date)}`);
 const won = (n) => (n ? `${Number(n).toLocaleString("ko-KR")}원` : "");
+const placeRow = (a) => `<div class="tp-act"><div class="row" style="gap:8px"><span class="muted">${esc(a.date || "")} ${esc(a.time_slot || "")}</span><b>${esc(a.title)}</b>${a.price ? `<span class="tag">${won(a.price)}</span>` : ""}${a.place_link ? `<a href="${esc(a.place_link)}" target="_blank" rel="noopener" style="font-size:13px">🗺 지도</a>` : ""}<button class="ghost" data-place-del="${a.id}" style="padding:1px 7px;color:var(--warn);margin-left:auto">✕</button></div>${a.detail ? `<div class="muted" style="margin-top:2px;white-space:pre-wrap">${nl2br(a.detail)}</div>` : ""}</div>`;
+
 const costBars = (byCat) => {
   const rows = Object.entries(byCat || {}).sort((a, b) => b[1] - a[1]);
   if (!rows.length) return `<div class="muted">아직 가격 기록이 없어요 — 일정에 비용을 넣으면 여기에 집계돼요.</div>`;
@@ -420,8 +422,8 @@ async function viewTripDetail(tid) {
       <div style="margin-top:8px">${costBars(t.cost_by_category)}</div>
     </div>
     <div class="card" style="margin-bottom:14px">
-      <h3 style="margin:0">🍽 맛집 <span class="muted" style="font-weight:400">(${t.restaurants.length}곳)</span></h3>
-      <div style="margin-top:8px">${t.restaurants.map((a) => `<div class="tp-act"><div class="row" style="gap:8px"><span class="muted">${esc(a.date || "")} ${esc(a.time_slot || "")}</span><b>${esc(a.title)}</b>${a.price ? `<span class="tag">${won(a.price)}</span>` : ""}${a.place_link ? `<a href="${esc(a.place_link)}" target="_blank" rel="noopener" style="font-size:13px">🗺 지도</a>` : ""}</div>${a.detail ? `<div class="muted" style="margin-top:2px;white-space:pre-wrap">${nl2br(a.detail)}</div>` : ""}<button class="ghost" data-place-del="${a.id}" style="padding:1px 7px;color:var(--warn);margin-left:auto">✕</button></div>`).join("") || `<div class="muted">아직 없어요 — 아래에서 추가해 보세요.</div>`}</div>
+      <h3 style="margin:0">🍽 맛집 <span class="muted" style="font-weight:400" id="tpPlaceCount-food">(${t.restaurants.length}곳)</span></h3>
+      <div style="margin-top:8px" id="tpPlaceList-food">${t.restaurants.map(placeRow).join("") || `<div class="muted">아직 없어요 — 아래에서 추가해 보세요.</div>`}</div>
       <div style="border-top:1px dashed var(--border);margin-top:14px;padding-top:12px">
         <div class="muted" style="margin-bottom:8px;font-weight:700">➕ 새 맛집 추가</div>
       <div class="row" style="gap:6px;margin-top:0;flex-wrap:wrap">
@@ -434,8 +436,8 @@ async function viewTripDetail(tid) {
       </div>
     </div>
     <div class="card" style="margin-bottom:14px">
-      <h3 style="margin:0">🏨 숙소 <span class="muted" style="font-weight:400">(${t.stays.length}곳)</span></h3>
-      <div style="margin-top:8px">${t.stays.map((a) => `<div class="tp-act"><div class="row" style="gap:8px"><span class="muted">${esc(a.date || "")} ${esc(a.time_slot || "")}</span><b>${esc(a.title)}</b>${a.price ? `<span class="tag">${won(a.price)}</span>` : ""}${a.place_link ? `<a href="${esc(a.place_link)}" target="_blank" rel="noopener" style="font-size:13px">🗺 지도</a>` : ""}</div>${a.detail ? `<div class="muted" style="margin-top:2px;white-space:pre-wrap">${nl2br(a.detail)}</div>` : ""}<button class="ghost" data-place-del="${a.id}" style="padding:1px 7px;color:var(--warn);margin-left:auto">✕</button></div>`).join("") || `<div class="muted">아직 없어요 — 아래에서 추가해 보세요.</div>`}</div>
+      <h3 style="margin:0">🏨 숙소 <span class="muted" style="font-weight:400" id="tpPlaceCount-stay">(${t.stays.length}곳)</span></h3>
+      <div style="margin-top:8px" id="tpPlaceList-stay">${t.stays.map(placeRow).join("") || `<div class="muted">아직 없어요 — 아래에서 추가해 보세요.</div>`}</div>
       <div style="border-top:1px dashed var(--border);margin-top:14px;padding-top:12px">
         <div class="muted" style="margin-bottom:8px;font-weight:700">➕ 새 숙소 추가</div>
       <div class="row" style="gap:6px;margin-top:0;flex-wrap:wrap">
@@ -449,9 +451,15 @@ async function viewTripDetail(tid) {
     </div>    <div class="card" style="margin-bottom:14px">
       <div class="row" style="justify-content:space-between">
         <h3 style="margin:0">🎒 준비물 체크리스트 <span class="muted" style="font-weight:400" id="tpCkCount">(${(t.checklist || []).filter((c) => c.done).length}/${(t.checklist || []).length})</span></h3>
-        <span class="row" style="gap:6px"><input class="grow" id="tpCkNew" placeholder="항목 추가" style="width:160px" /><button class="primary" id="tpCkAdd" style="padding:5px 12px">+ 추가</button></span>
       </div>
-      <div style="margin-top:8px">${(t.checklist || []).map((c) => `<label class="row" style="gap:8px;padding:4px 0;cursor:pointer"><input type="checkbox" data-ck="${c.id}" ${c.done ? "checked" : ""} /><span class="tp-ck-label" style="${c.done ? "text-decoration:line-through;color:var(--sub)" : ""}">${esc(c.label)}</span><button class="ghost" data-ckdel="${c.id}" style="padding:1px 7px;margin-left:auto;color:var(--warn)">✕</button></label>`).join("") || `<div class="muted">항목이 없어요.</div>`}</div>
+      <div style="margin-top:8px" id="tpCkList">${(t.checklist || []).map((c) => `<label class="row" style="gap:8px;padding:4px 0;cursor:pointer"><input type="checkbox" data-ck="${c.id}" ${c.done ? "checked" : ""} /><span class="tp-ck-label" style="${c.done ? "text-decoration:line-through;color:var(--sub)" : ""}">${esc(c.label)}</span><button class="ghost" data-ckdel="${c.id}" style="padding:1px 7px;margin-left:auto;color:var(--warn)">✕</button></label>`).join("") || `<div class="muted">항목이 없어요.</div>`}</div>
+      <div style="border-top:1px dashed var(--border);margin-top:12px;padding-top:12px">
+        <div class="muted" style="margin-bottom:8px;font-weight:700">➕ 새 준비물 추가</div>
+        <div class="row" style="gap:6px">
+          <input class="grow" id="tpCkNew" placeholder="항목 추가" style="min-width:160px" />
+          <button class="primary" id="tpCkAdd" style="padding:5px 12px">+ 추가</button>
+        </div>
+      </div>
       <div id="tpCkMsg" style="color:var(--warn);margin-top:6px;font-size:13px"></div>
     </div>
     <div class="card">
@@ -507,27 +515,89 @@ async function viewTripDetail(tid) {
     } catch (e) { cb.checked = !cb.checked; alert("체크 실패: " + (e.message || e)); }
   });
   v.querySelectorAll("[data-ckdel]").forEach((b) => b.onclick = async () => {
-    try { await del(`/trips/checklist/${b.dataset.ckdel}`); viewTrips(); } catch (e) { alert("삭제 실패: " + (e.message || e)); }
+    try {
+      await del(`/trips/checklist/${b.dataset.ckdel}`);
+      b.closest("label").remove();
+      const listEl = $("#tpCkList");
+      if (listEl && !listEl.querySelector("label")) listEl.innerHTML = `<div class="muted">항목이 없어요.</div>`;
+      refreshCkCount();
+    } catch (e) { alert("삭제 실패: " + (e.message || e)); }
   });
-  v.querySelectorAll("[data-place-del]").forEach((b) => b.onclick = async () => {
-    try { await del(`/trips/places/${b.dataset.placeDel}`); viewTrips(); } catch (e) { alert("삭제 실패: " + (e.message || e)); }
-  });
+  const bindPlaceRows = (container) => {
+    container.querySelectorAll("[data-place-del]").forEach((b) => {
+      if (b.dataset.bound) return; b.dataset.bound = "1";
+      b.onclick = async () => {
+        try {
+          await del(`/trips/places/${b.dataset.placeDel}`);
+          const row = b.closest(".tp-act"); const listEl = b.closest("[id^='tpPlaceList-']");
+          row.remove();
+          const n = listEl.querySelectorAll(".tp-act").length;
+          if (!n) listEl.innerHTML = `<div class="muted">아직 없어요 — 아래에서 추가해 보세요.</div>`;
+          const kind = listEl.id.replace("tpPlaceList-", "");
+          const cnt = $(`#tpPlaceCount-${kind}`); if (cnt) cnt.textContent = `(${n}곳)`;
+        } catch (e) { alert("삭제 실패: " + (e.message || e)); }
+      };
+    });
+  };
+  const placeListEl = (kind) => $(`#tpPlaceList-${kind}`);
+  const refreshPlaceCount = (kind) => {
+    const listEl = placeListEl(kind); const cnt = $(`#tpPlaceCount-${kind}`);
+    if (listEl && cnt) cnt.textContent = `(${listEl.querySelectorAll(".tp-act").length}곳)`;
+  };
+  bindPlaceRows(placeListEl("food")); bindPlaceRows(placeListEl("stay"));
   v.querySelectorAll("[data-place-add]").forEach((b) => b.onclick = async () => {
     const kind = b.dataset.placeAdd;
-    const title = v.querySelector(`[data-place-title="${kind}"]`).value.trim();
+    const titleEl = v.querySelector(`[data-place-title="${kind}"]`);
+    const title = titleEl.value.trim();
     const date = v.querySelector(`[data-place-date="${kind}"]`).value;
     if (!title || !date) { alert("제목과 날짜를 입력하세요."); return; }
     try {
-      await post(`/trips/${tid}/places`, { kind, date, title,
-        place_link: v.querySelector(`[data-place-link="${kind}"]`).value.trim() || null,
-        price: v.querySelector(`[data-place-price="${kind}"]`).value ? Number(v.querySelector(`[data-place-price="${kind}"]`).value) : null });
-      viewTrips();
+      const link = v.querySelector(`[data-place-link="${kind}"]`).value.trim() || null;
+      const priceVal = v.querySelector(`[data-place-price="${kind}"]`).value;
+      const price = priceVal ? Number(priceVal) : null;
+      const r = await post(`/trips/${tid}/places`, { kind, date, title, place_link: link, price });
+      const listEl = placeListEl(kind);
+      const empty = listEl.querySelector(".muted"); if (empty && !listEl.querySelector(".tp-act")) empty.remove();
+      listEl.insertAdjacentHTML("beforeend", placeRow({ id: r.id || Date.now(), kind, date, title, detail: null, place_link: link, price }));
+      bindPlaceRows(listEl); refreshPlaceCount(kind);
+      ["title", "link", "price"].forEach((k) => { const elx = v.querySelector(`[data-place-${k}="${kind}"]`); if (elx) elx.value = ""; });
+      const dateEl = v.querySelector(`[data-place-date="${kind}"]`); if (dateEl) dateEl.value = date;
+      titleEl.focus();
     } catch (e) { alert("추가 실패: " + (e.message || e)); }
   });
+  const refreshCkCount = () => {
+    const boxes = [...document.querySelectorAll("#tpCkList input[type=checkbox]")];
+    const cnt = $("#tpCkCount");
+    if (cnt) cnt.textContent = `(${boxes.filter((x) => x.checked).length}/${boxes.length})`;
+  };
   const ckAdd = async () => {
     const inp = $("#tpCkNew"); const label = inp.value.trim(); if (!label) return;
-    try { await post(`/trips/${tid}/checklist`, { label }); viewTrips(); }
-    catch (e) { $("#tpCkMsg").textContent = "추가 실패: " + (e.message || e); }
+    try {
+      const r = await post(`/trips/${tid}/checklist`, { label });
+      const listEl = $("#tpCkList");
+      const empty = listEl.querySelector(".muted"); if (empty && !listEl.querySelector("label")) empty.remove();
+      const lab = document.createElement("label");
+      lab.className = "row"; lab.style.cssText = "gap:8px;padding:4px 0;cursor:pointer";
+      lab.innerHTML = `<input type="checkbox" data-ck="${r.id || Date.now()}" /><span class="tp-ck-label">${esc(label)}</span><button class="ghost" data-ckdel="${r.id || Date.now()}" style="padding:1px 7px;margin-left:auto;color:var(--warn)">✕</button>`;
+      listEl.appendChild(lab);
+      const cb = lab.querySelector("input[type=checkbox]");
+      cb.onchange = async () => {
+        try { await patch(`/trips/checklist/${cb.dataset.ck}`, { done: cb.checked }); } catch (e) { alert("저장 실패: " + (e.message || e)); }
+        lab.querySelector(".tp-ck-label").style.cssText = cb.checked ? "text-decoration:line-through;color:var(--sub)" : "";
+        refreshCkCount();
+      };
+      lab.querySelector("[data-ckdel]").onclick = async (ev) => {
+        ev.preventDefault();
+        try {
+          await del(`/trips/checklist/${ev.currentTarget.dataset.ckdel}`);
+          lab.remove();
+          if (!listEl.querySelector("label")) listEl.innerHTML = `<div class="muted">항목이 없어요.</div>`;
+          refreshCkCount();
+        } catch (e) { alert("삭제 실패: " + (e.message || e)); }
+      };
+      refreshCkCount();
+      inp.value = ""; inp.focus();
+    } catch (e) { $("#tpCkMsg").textContent = "추가 실패: " + (e.message || e); }
   };
   $("#tpCkAdd").onclick = ckAdd;
   $("#tpCkNew").onkeydown = (ev) => { if (ev.key === "Enter") ckAdd(); };

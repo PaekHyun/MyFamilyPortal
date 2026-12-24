@@ -667,9 +667,10 @@ def add_checklist(tid: int, payload: dict):
         raise HTTPException(400, "항목을 입력하세요")
     nxt = (db.query_one("SELECT COALESCE(MAX(sort_order),-1)+1 AS n FROM trip_checklist WHERE trip_id=?", (tid,)) or {})["n"]
     with db.tx() as c:
-        c.execute("INSERT INTO trip_checklist(trip_id, group_name, label, done, sort_order, created_at) VALUES (?,?,?,?,?,?)",
+        cur = c.execute("INSERT INTO trip_checklist(trip_id, group_name, label, done, sort_order, created_at) VALUES (?,?,?,?,?,?)",
                   (tid, payload.get("group_name"), label, 0, nxt, utils.now_iso()))
-    return {"ok": True}
+        new_id = cur.lastrowid
+    return {"ok": True, "id": new_id}
 
 
 @router.patch("/checklist/{cid}")
@@ -703,11 +704,12 @@ def add_place(tid: int, payload: dict):
         raise HTTPException(400, "제목과 날짜를 입력하세요")
     nxt = (db.query_one("SELECT COALESCE(MAX(sort_order),-1)+1 AS n FROM trip_places WHERE trip_id=?", (tid,)) or {})["n"]
     with db.tx() as c:
-        c.execute("INSERT INTO trip_places(trip_id, kind, date, title, detail, place_link, price, sort_order, created_at) "
+        cur = c.execute("INSERT INTO trip_places(trip_id, kind, date, title, detail, place_link, price, sort_order, created_at) "
                   "VALUES (?,?,?,?,?,?,?,?,?)",
                   (tid, kind, payload["date"], title, payload.get("detail"), payload.get("place_link"),
                    payload.get("price"), nxt, utils.now_iso()))
-    return {"ok": True}
+        new_id = cur.lastrowid
+    return {"ok": True, "id": new_id}
 
 
 @router.delete("/places/{pid}")
