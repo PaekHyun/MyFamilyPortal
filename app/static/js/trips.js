@@ -76,6 +76,11 @@ async function viewTripList() {
         <button class="ghost ${_st.view === "timeline" ? "tp-on" : ""}" data-tview="timeline" style="margin:0">📜 타임라인</button>
         <input class="grow" id="tpQ" placeholder="제목·지역·도시 검색" value="${esc(_st.q)}" style="max-width:280px" />
         <button class="ghost" id="tpTpl" style="margin:0">📥 엑셀 템플릿</button>
+        <select id="tpImportType" title="업로드 유형 — 자동은 파일 내용으로 판별">
+          <option value="auto">자동 판별</option>
+          <option value="domestic">국내</option>
+          <option value="overseas">해외</option>
+        </select>
         <button class="ghost" id="tpImportBtn" style="margin:0">📤 엑셀 업로드</button>
         <input type="file" id="tpImportFile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none" />
       </div>
@@ -136,7 +141,7 @@ async function viewTripList() {
     msg.textContent = "⏳ 엑셀 읽는 중…";
     try {
       const fd = new FormData(); fd.append("file", f);
-      const r = await api("/trips/import", { method: "POST", body: fd });
+      const r = await api(`/trips/import?trip_type=${encodeURIComponent($("#tpImportType").value)}`, { method: "POST", body: fd });
       msg.style.color = "var(--ok)";
       msg.textContent = `✅ 임포트 완료 — 신규 ${r.created}건 · 중복 건너뜀 ${r.skipped}건 · 일정 ${r.total_activities}개`;
       viewTrips();

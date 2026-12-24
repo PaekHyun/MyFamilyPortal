@@ -388,15 +388,10 @@ _CHECKLIST_TEMPLATES = {
 
 
 def _ensure_checklist(tid: int, ttype: str) -> list:
-    """체크리스트가 없으면 유형별 템플릿으로 자동 생성(멱등)."""
-    rows = db.query("SELECT * FROM trip_checklist WHERE trip_id=? ORDER BY sort_order, id", (tid,))
-    if rows:
-        return [dict(r) for r in rows]
-    with db.tx() as c:
-        for i, label in enumerate(_CHECKLIST_TEMPLATES.get(ttype, _CHECKLIST_TEMPLATES["domestic"])):
-            c.execute("INSERT INTO trip_checklist(trip_id, label, done, sort_order, created_at) VALUES (?,?,?,?,?)",
-                      (tid, label, 0, i, utils.now_iso()))
-    return [dict(r) for r in db.query("SELECT * FROM trip_checklist WHERE trip_id=? ORDER BY sort_order, id", (tid,))]
+    """등록된 체크리스트만 반환 — 비어 있으면 빈 리스트(템플릿 자동 생성 안 함).
+    준비물은 여행마다 다르므로 사용자가 엑셀/웹에서 직접 넣은 것만 보여준다."""
+    return [dict(r) for r in db.query(
+        "SELECT * FROM trip_checklist WHERE trip_id=? ORDER BY sort_order, id", (tid,))]
 
 
 @router.get("/{tid}")

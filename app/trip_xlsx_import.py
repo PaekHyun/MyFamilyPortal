@@ -434,10 +434,10 @@ def parse_domestic(path: str | Path) -> list[dict]:
 def parse_overseas(path: str | Path, title: str = "파리 여행") -> dict:
     path = Path(path)
     wb = openpyxl.load_workbook(str(path), data_only=True)
-    m = re.search(r"(20\d{2})", path.name)
-    year = int(m.group(1)) if m else None
-    # 『일정』시트(첫 시트) 그리드
     ws = wb.worksheets[0]
+    m = re.search(r"(20\d{2})", path.name) or re.search(r"(20\d{2})", ws.title or "")
+    year = int(m.group(1)) if m else _date.today().year
+    # 『일정』시트(첫 시트) 그리드
     rows = [r for r in ws.iter_rows(values_only=True)]
     grid = _detect_grid(rows, year)
     acts = _extract_activities(rows, grid) if grid else []
@@ -465,12 +465,41 @@ def parse_overseas(path: str | Path, title: str = "파리 여행") -> dict:
     }
 
 
+def _detect_type(path: Path) -> str:
+    """파일명·시트 내용의 도시명으로 국내/해외 판별.
+
+    셀 텍스트에 국내 도시명이만 있고 해외 도시명이 없으면 국내,
+    해외 도시명이 하나라도 있고 국내 도시명이 없으면 해외.
+    둘 다/둘 다 없으면 파일명 힌트('파리'·'overseas') → 기본 국내.
+    """
+    try:
+        wb = openpyxl.load_workbook(str(path), data_only=True, read_only=True)
+        texts = []
+        for ws in wb.worksheets[:4]:
+            for row in ws.iter_rows(values_only=True):
+                texts.extend(_clean(v) for v in row if v is not None)
+        wb.close()
+    except Exception:  # noqa: BLE001
+        texts = []
+    blob = "\n".join(texts)
+    dom_hits = sum(blob.count(base) for name, base in _CITY_BASE_MAP
+                   if base and any(_n == name and _t == "domestic" for (_n, _r, _la, _lo, _t) in _CITY_SEED))
+    ov_hits = sum(blob.count(name) for (name, _r, _la, _lo, _t) in _CITY_SEED if _t == "overseas")
+    if ov_hits > 0 and ov_hits >= dom_hits:
+        return "overseas"
+    if dom_hits > 0 and dom_hits > ov_hits:
+        return "domestic"
+    if "파리" in path.name or "overseas" in path.name.lower():
+        return "overseas"
+    return "domestic"
+
+
 def import_file(path: str | Path, trip_type: str = "auto", force: bool = False) -> dict:
     """xlsx 파일 임포트 → 등록. trip_type: 'domestic'/'overseas'/'auto'(파일명·시트로 추정). 요약 반환."""
     path = Path(path)
     db.migrate()
     if trip_type == "auto":
-        trip_type = "overseas" if ("파리" in path.name or "overseas" in path.name.lower()) else "domestic"
+        trip_type = _detect_type(path)
     if trip_type == "overseas":
         trips = [parse_overseas(path)]
     else:
