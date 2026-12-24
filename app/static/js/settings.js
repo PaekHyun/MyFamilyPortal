@@ -4,7 +4,7 @@ import { $, api, post, del, el, esc, lhOf, today, view } from "./core.js";
 let _setTab = "general";
 const SET_MODULES = [
   ["general", "일반"], ["calendar", "캘린더"], ["kid", "아이 일기"], ["parents", "부모 일기"],
-  ["progress", "성장"], ["english", "영어"], ["board", "게시판"], ["notes", "노트"], ["storage", "저장소"],
+  ["progress", "성장"], ["english", "영어"], ["board", "게시판"], ["notes", "노트"], ["trips", "여행"], ["storage", "저장소"],
 ];
 // 이모지 모음 — 클릭하면 아래 입력창에 넣어요(입력창에서는 복사·붙여넣기도 가능)
 const EMOJI_PALETTE = ("👨 👩 🧑 👶 👦 👧 🧒 👪 🤱 👴 👵 🦸 🧚 🎀 🐶 🐱 🐰 🦊 🐻 🐼 🐨 🦁 🐷 🐮 🐸 🐵 " +
@@ -573,6 +573,69 @@ export async function viewSettings() {
         $("#pgLlmMsg").textContent = "저장했습니다.";
         setTimeout(() => { const m = $("#pgLlmMsg"); if (m) m.textContent = ""; }, 2500);
       } catch (e) { $("#pgLlmMsg").textContent = "저장 실패: " + (e.message || e); }
+    };
+  } else if (_setTab === "trips") {
+    // 여행 PDF 간격·섹션 순서 — 예시 다이어그램 옆에 숫자(mm) 입력
+    const gb = st.trip_pdf_date_gap_before ?? 10, ga = st.trip_pdf_date_gap_after ?? 5;
+    const order = st.trip_pdf_section_order || ["schedule", "food", "stay", "checklist"];
+    const LABELS = { schedule: "📅 일정", food: "🍽 맛집", stay: "🏨 숙소", checklist: "🎒 준비물 체크리스트" };
+    body.innerHTML = `<div class="card"><h3>📄 PDF 날짜 헤더 간격 (mm)</h3>
+      <div class="muted">PDF에서 날짜 헤더 위(전날 마지막 일정 → 날짜)와 아래(날짜 → 첫 일정) 여백입니다. 예시 옆 숫자를 바꾸면 미리보기 간격이 바로 바뀝니다.</div>
+      <div style="display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap;margin-top:14px">
+        <div style="min-width:300px;flex:1">
+          <div style="background:var(--card2,#fff8f0);border-radius:6px;padding:6px 10px">12:00 · 흑돼지집 <span class="muted">(전날 마지막 일정)</span></div>
+          <div id="tpPrevGapBefore" style="height:${gb * 3}px;position:relative"><span style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:var(--accent);font-weight:700;font-size:13px;background:var(--card,#fff);padding:1px 6px;border-radius:8px" id="tpPrevGapBeforeLbl">${gb}mm</span></div>
+          <div style="color:var(--accent-dark,#c96f8a);font-weight:700">2099-03-02 <span class="muted" style="font-weight:400;color:var(--sub)">(날짜 헤더)</span></div>
+          <div id="tpPrevGapAfter" style="height:${ga * 3}px;position:relative"><span style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:var(--accent);font-weight:700;font-size:13px;background:var(--card,#fff);padding:1px 6px;border-radius:8px" id="tpPrevGapAfterLbl">${ga}mm</span></div>
+          <div style="background:var(--card2,#fff8f0);border-radius:6px;padding:6px 10px">09:00 · 카페 <span class="muted">(그날 첫 일정)</span></div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:12px;min-width:220px">
+          <label class="row" style="gap:8px;justify-content:space-between"><span>날짜 <b>위</b> 간격</span><span><input type="number" id="tpGapBefore" min="0" max="40" value="${gb}" style="width:80px" /> mm</span></label>
+          <label class="row" style="gap:8px;justify-content:space-between"><span>날짜 <b>아래</b> 간격</span><span><input type="number" id="tpGapAfter" min="0" max="40" value="${ga}" style="width:80px" /> mm</span></label>
+          <button class="primary" id="tpGapSave">간격 저장</button>
+          <div id="tpGapMsg" class="muted"></div>
+        </div>
+      </div>
+      <hr style="border:0;border-top:1px dashed var(--line);margin:18px 0" />
+      <h3>📑 PDF · 인쇄 섹션 순서</h3>
+      <div class="muted">PDF와 인쇄(여행 상세) 화면의 섹션 순서를 바꿉니다. ↑ ↓ 버튼으로 순서를 정하고 저장하세요.</div>
+      <div id="tpOrderList" style="margin-top:10px"></div>
+      <button class="primary" id="tpOrderSave" style="margin-top:10px">순서 저장</button>
+      <div id="tpOrderMsg" class="muted" style="margin-top:6px"></div>
+    </div>`;
+    const syncPreview = (which) => {
+      const inp = $(which === "before" ? "#tpGapBefore" : "#tpGapAfter");
+      const bar = $(which === "before" ? "#tpPrevGapBefore" : "#tpPrevGapAfter");
+      const lbl = $(which === "before" ? "#tpPrevGapBeforeLbl" : "#tpPrevGapAfterLbl");
+      const v = Math.max(0, Math.min(40, Number(inp.value) || 0));
+      if (bar) bar.style.height = (v * 3) + "px";
+      if (lbl) lbl.textContent = v + "mm";
+    };
+    $("#tpGapBefore").oninput = () => syncPreview("before");
+    $("#tpGapAfter").oninput = () => syncPreview("after");
+    $("#tpGapSave").onclick = async () => {
+      try {
+        await _putSettings({ trip_pdf_date_gap_before: Number($("#tpGapBefore").value), trip_pdf_date_gap_after: Number($("#tpGapAfter").value) });
+        $("#tpGapMsg").innerHTML = `<span style="color:var(--ok)">✅ 저장됨 — 다음 PDF부터 적용됩니다.</span>`;
+      } catch (e) { $("#tpGapMsg").innerHTML = `<span style="color:var(--warn)">저장 실패: ${esc(e.message || String(e))}</span>`; }
+    };
+    let curOrder = [...order];
+    const renderOrder = () => {
+      $("#tpOrderList").innerHTML = curOrder.map((k, i) => `<div class="row" style="gap:8px;padding:6px 0;border-bottom:1px solid var(--line)">
+        <span style="width:20px;font-weight:700;color:var(--sub)">${i + 1}.</span><span style="flex:1">${LABELS[k]}</span>
+        <button class="ghost" data-ord-up="${i}" ${i === 0 ? "disabled" : ""} style="padding:2px 9px">↑</button>
+        <button class="ghost" data-ord-down="${i}" ${i === curOrder.length - 1 ? "disabled" : ""} style="padding:2px 9px">↓</button></div>`).join("");
+      $("#tpOrderList").querySelectorAll("[data-ord-up]").forEach((b) => b.onclick = () => {
+        const i = Number(b.dataset.ordUp); [curOrder[i - 1], curOrder[i]] = [curOrder[i], curOrder[i - 1]]; renderOrder(); });
+      $("#tpOrderList").querySelectorAll("[data-ord-down]").forEach((b) => b.onclick = () => {
+        const i = Number(b.dataset.ordDown); [curOrder[i + 1], curOrder[i]] = [curOrder[i], curOrder[i + 1]]; renderOrder(); });
+    };
+    renderOrder();
+    $("#tpOrderSave").onclick = async () => {
+      try {
+        await _putSettings({ trip_pdf_section_order: curOrder });
+        $("#tpOrderMsg").innerHTML = `<span style="color:var(--ok)">✅ 저장됨 — PDF와 인쇄 화면에 적용됩니다.</span>`;
+      } catch (e) { $("#tpOrderMsg").innerHTML = `<span style="color:var(--warn)">저장 실패: ${esc(e.message || String(e))}</span>`; }
     };
   } else if (_setTab === "storage") {
     // NAS 저장소(첨부 파일만) — DB·시크릿은 로컬. 기존 파일 이전은 백그라운드 복사 + 진행률 폴링.

@@ -10,6 +10,7 @@ import io
 import re
 
 from . import config, db, utils
+from .modules import settings as _settings
 from .modules.album import _register_fonts
 
 _CAT_LABEL = {"sight": "관람", "food": "식사", "stay": "숙소", "transit": "이동", "etc": "기타"}
@@ -151,35 +152,6 @@ def build_trip_pdf(tid: int) -> tuple[bytes, str]:
         y -= draw_para(para(text, font=font, size=size, color=color), M + indent, y, W - 2 * M - indent)
         y -= gap * mm
 
-    header_bar("| 일정")
-    first_day = True
-    for dkey, items in days.items():
-        label = dkey if "-" in dkey else f"{dkey}일차"
-        # 날짜 헤더: 이전 날짜 마지막 일정과의 간격을 날짜→첫 일정 간격보다
-        # 넉넉하게 둔다(날짜 헤더 위 14mm + 아래 9mm).
-        if (not first_day and y < M + 36 * mm) or y < M + 24 * mm:
-            cv.showPage()
-            y = H - M
-        elif not first_day:
-            y -= 18 * mm
-        first_day = False
-        cv.setFont(f_bold, 12)
-        cv.setFillColor(accent_dark)
-        cv.drawString(M + 4 * mm, y, label)
-        y -= 8 * mm
-        for a in items:
-            head = " ".join(x for x in [a.get("time_slot") or "", _CAT_LABEL.get(a.get("category"), ""),
-                                        _clean(a.get("title") or "")] if x)
-            if a.get("price"):
-                head += f"  ({int(a['price']):,}원)"
-            card_row(head, indent=4, font=f_med, size=11, gap=1.2)
-            if a.get("detail"):
-                card_row(a["detail"], indent=8, size=10, color=sub, gap=1.2)
-            if a.get("place_link"):
-                card_row(a["place_link"], indent=8, size=9, color=sub, gap=2.2)
-    if not acts:
-        card_row("일정 기록이 없습니다.", indent=4, color=sub)
-
     def pdf_section(title, lines):
         if not lines:
             return
@@ -187,15 +159,51 @@ def build_trip_pdf(tid: int) -> tuple[bytes, str]:
         for line in lines:
             card_row(line, indent=4, size=10.5, gap=2.2)
 
-    pdf_section("| 맛집", [f"{p.get('date') or ''}  {p.get('title') or ''}"
-                            f"{f"  ({int(p['price']):,}원)" if p.get('price') else ''}"
-                            f"{'  — ' + p['detail'] if p.get('detail') else ''}"
-                            for p in places if p.get("kind") == "food"])
-    pdf_section("| 숙소", [f"{p.get('date') or ''}  {p.get('title') or ''}"
-                            f"{f"  ({int(p['price']):,}원)" if p.get('price') else ''}"
-                            f"{'  — ' + p['detail'] if p.get('detail') else ''}"
-                            for p in places if p.get("kind") == "stay"])
-    pdf_section("| 준비물 체크리스트", [f"{'[x]' if c.get('done') else '[ ]'}  {c.get('label') or ''}" for c in checklist])
+    def render_schedule():
+        nonlocal y
+        header_bar("| 일정")
+        _first_day = True
+        for dkey, items in days.items():
+            label = dkey if "-" in dkey else f"{dkey}일차"
+            if (not _first_day and y < M + 36 * mm) or y < M + 24 * mm:
+                cv.showPage()
+                y = H - M
+            elif not _first_day:
+                y -= _settings.trip_pdf_date_gap_before() * mm
+            _first_day = False
+            cv.setFont(f_bold, 12)
+            cv.setFillColor(accent_dark)
+            cv.drawString(M + 4 * mm, y, label)
+            y -= _settings.trip_pdf_date_gap_after() * mm
+            for a in items:
+                head = " ".join(x for x in [a.get("time_slot") or "", _CAT_LABEL.get(a.get("category"), ""),
+                                            _clean(a.get("title") or "")] if x)
+                if a.get("price"):
+                    head += f"  ({int(a['price']):,}원)"
+                card_row(head, indent=4, font=f_med, size=11, gap=1.2)
+                if a.get("detail"):
+                    card_row(a["detail"], indent=8, size=10, color=sub, gap=1.2)
+                if a.get("place_link"):
+                    card_row(a["place_link"], indent=8, size=9, color=sub, gap=2.2)
+        if not acts:
+            card_row("일정 기록이 없습니다.", indent=4, color=sub)
+
+    renderers = {
+        "schedule": render_schedule,
+        "food": lambda: pdf_section("| 맛집", [f"{p.get('date') or ''}  {p.get('title') or ''}"
+                                               f"{f"  ({int(p['price']):,}원)" if p.get('price') else ''}"
+                                               f"{'  — ' + p['detail'] if p.get('detail') else ''}"
+                                               for p in places if p.get("kind") == "food"]),
+        "stay": lambda: pdf_section("| 숙소", [f"{p.get('date') or ''}  {p.get('title') or ''}"
+                                               f"{f"  ({int(p['price']):,}원)" if p.get('price') else ''}"
+                                               f"{'  — ' + p['detail'] if p.get('detail') else ''}"
+                                               for p in places if p.get("kind") == "stay"]),
+        "checklist": lambda: pdf_section("| 준비물 체크리스트",
+                                         [f"{'[x]' if c.get('done') else '[ ]'}  {c.get('label') or ''}" for c in checklist]),
+    }
+    for _key in _settings.trip_pdf_section_order():
+        if _key in renderers:
+            renderers[_key]()
     cv.showPage()
 
     # ── 사진 ──

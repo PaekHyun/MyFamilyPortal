@@ -407,7 +407,7 @@ async function viewTripDetail(tid) {
       </div>
       ${t.notes ? `<div style="margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere">${nl2br(t.notes)}</div>` : ""}
     </div>
-    <div class="card" style="margin-bottom:14px">
+    <div class="card" data-tsec="schedule" style="margin-bottom:14px">
       <div class="row" style="justify-content:space-between">
         <h3 style="margin:0">📅 날짜별 일정 <span class="muted" style="font-weight:400">(${(t.activities || []).length}개)</span></h3>
         <button class="primary" id="tpActAdd" style="padding:5px 12px">+ 일정 추가</button>
@@ -421,7 +421,7 @@ async function viewTripDetail(tid) {
       </div>
       <div style="margin-top:8px">${costBars(t.cost_by_category)}</div>
     </div>
-    <div class="card" style="margin-bottom:14px">
+    <div class="card" data-tsec="food" style="margin-bottom:14px">
       <h3 style="margin:0">🍽 맛집 <span class="muted" style="font-weight:400" id="tpPlaceCount-food">(${t.restaurants.length}곳)</span></h3>
       <div style="margin-top:8px" id="tpPlaceList-food">${t.restaurants.map(placeRow).join("") || `<div class="muted">아직 없어요 — 아래에서 추가해 보세요.</div>`}</div>
       <div class="tp-add-form" style="border-top:1px dashed var(--border);margin-top:14px;padding-top:12px">
@@ -435,7 +435,7 @@ async function viewTripDetail(tid) {
       </div>
       </div>
     </div>
-    <div class="card" style="margin-bottom:14px">
+    <div class="card" data-tsec="stay" style="margin-bottom:14px">
       <h3 style="margin:0">🏨 숙소 <span class="muted" style="font-weight:400" id="tpPlaceCount-stay">(${t.stays.length}곳)</span></h3>
       <div style="margin-top:8px" id="tpPlaceList-stay">${t.stays.map(placeRow).join("") || `<div class="muted">아직 없어요 — 아래에서 추가해 보세요.</div>`}</div>
       <div class="tp-add-form" style="border-top:1px dashed var(--border);margin-top:14px;padding-top:12px">
@@ -448,7 +448,7 @@ async function viewTripDetail(tid) {
         <button class="primary" data-place-add="stay" style="padding:5px 12px">+ 추가</button>
       </div>
       </div>
-    </div>    <div class="card" style="margin-bottom:14px">
+    </div>    <div class="card" data-tsec="checklist" style="margin-bottom:14px">
       <div class="row" style="justify-content:space-between">
         <h3 style="margin:0">🎒 준비물 체크리스트 <span class="muted" style="font-weight:400" id="tpCkCount">(${(t.checklist || []).filter((c) => c.done).length}/${(t.checklist || []).length})</span></h3>
       </div>
@@ -473,6 +473,15 @@ async function viewTripDetail(tid) {
       <div class="imggrid" style="margin-top:10px">${photoHtml || `<div class="muted">사진이 없어요.</div>`}</div>
     </div>`;
 
+  // 인쇄·PDF와 같은 섹션 순서(설정 → 여행 탭) 적용 — 4개 카드만 재배열
+  api("/settings").then((s) => {
+    const order = s.trip_pdf_section_order || ["schedule", "food", "stay", "checklist"];
+    const cards = order.map((k) => v.querySelector(`[data-tsec="${k}"]`)).filter(Boolean);
+    if (cards.length === 4 && cards[0].nextElementSibling && !cards[0].nextElementSibling.matches("[data-tsec]")) return;
+    const anchor = cards[0]; if (!anchor) return;
+    const parent = anchor.parentNode;
+    cards.forEach((c) => parent.insertBefore(c, anchor));
+  }).catch(() => {});
   $("#tpBack").onclick = () => { _st.detail = null; viewTrips(); };
   $("#tpEdit").onclick = () => openTripDialog(t);
   $("#tpDel").onclick = async () => {

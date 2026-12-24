@@ -23,6 +23,38 @@ def _get(key: str, default: str | None = None) -> str | None:
     return row["value"] if row else default
 
 
+# 여행 PDF 간격·섹션 순서
+TRIP_PDF_SECTION_KEYS = ("schedule", "food", "stay", "checklist")
+TRIP_PDF_SECTION_LABELS = {"schedule": "📅 일정", "food": "🍽 맛집", "stay": "🏨 숙소", "checklist": "🎒 준비물 체크리스트"}
+
+
+def _trip_pdf_mm(key: str, default: int) -> int:
+    try:
+        v = int(float(_get(key, str(default)) or default))
+    except Exception:  # noqa: BLE001
+        return default
+    return max(0, min(40, v))
+
+
+def trip_pdf_date_gap_before() -> int:
+    """날짜 헤더 위 여백(mm) — 전날 마지막 일정 → 날짜 헤더."""
+    return _trip_pdf_mm("trip_pdf_date_gap_before", 10)
+
+
+def trip_pdf_date_gap_after() -> int:
+    """날짜 헤더 아래 여백(mm) — 날짜 헤더 → 그날 첫 일정."""
+    return _trip_pdf_mm("trip_pdf_date_gap_after", 5)
+
+
+def trip_pdf_section_order() -> list[str]:
+    """PDF·인쇄 섹션 순서 — 유효한 4개 키 전체가 아니면 기본값."""
+    raw = _get("trip_pdf_section_order", "")
+    keys = [k.strip() for k in (raw or "").split(",") if k.strip() in TRIP_PDF_SECTION_KEYS]
+    if sorted(keys) != sorted(TRIP_PDF_SECTION_KEYS):
+        return list(TRIP_PDF_SECTION_KEYS)
+    return keys
+
+
 def _set(key: str, value: str) -> None:
     with db.tx() as c:
         c.execute("INSERT INTO settings(key,value) VALUES(?,?) "
@@ -387,6 +419,9 @@ def get_settings():
     _db_llm_eng = db.query_one("SELECT value FROM settings WHERE key='english_llm_engine'")
     _db_llm_eng = ((_db_llm_eng["value"] if _db_llm_eng else "") or "").strip().lower()
     return {"nas": storage.status(),
+            "trip_pdf_date_gap_before": trip_pdf_date_gap_before(),
+            "trip_pdf_date_gap_after": trip_pdf_date_gap_after(),
+            "trip_pdf_section_order": trip_pdf_section_order(),
             "sync_minutes": sync_minutes(), "board_authors": board_authors(),
             "pa_line_height": pa_line_height(), "bd_line_height": bd_line_height(),
             "en_line_height": en_line_height(), "en_ko_line_height": en_ko_line_height(),
@@ -480,6 +515,27 @@ def update_settings(payload: dict):
         cfg["sync_minutes"] = m
         gcal.save_config(cfg)
         changed["sync_minutes"] = m
+
+    if "trip_pdf_date_gap_before" in payload or "trip_pdf_date_gap_after" in payload:
+        for key in ("trip_pdf_date_gap_before", "trip_pdf_date_gap_after"):
+            if key in payload:
+                try:
+                    v = int(payload[key])
+                except Exception:  # noqa: BLE001
+                    raise HTTPException(400, "간격은 0~40mm 사이 숫자여야 합니다")
+                if v < 0 or v > 40:
+                    raise HTTPException(400, "간격은 0~40mm 사이 숫자여야 합니다")
+                _set(key, str(v))
+                changed[key] = v
+
+    if "trip_pdf_section_order" in payload:
+        order = payload["trip_pdf_section_order"]
+        if isinstance(order, str):
+            order = [k.strip() for k in order.split(",")]
+        if not isinstance(order, list) or sorted(str(k) for k in order) != sorted(TRIP_PDF_SECTION_KEYS):
+            raise HTTPException(400, "섹션 순서는 일정·맛집·숙소·준비물 4개를 모두 포함해야 합니다")
+        _set("trip_pdf_section_order", ",".join(str(k) for k in order))
+        changed["trip_pdf_section_order"] = [str(k) for k in order]
 
     if "board_authors" in payload:
         authors = [str(a).strip() for a in (payload["board_authors"] or []) if str(a).strip()]
