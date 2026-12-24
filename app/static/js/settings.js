@@ -597,6 +597,12 @@ export async function viewSettings() {
         </div>
       </div>
       <hr style="border:0;border-top:1px dashed var(--line);margin:18px 0" />
+      <h3>🏷 섹션 제목 헤더 간격 (PDF 전용, mm)</h3>
+      <div class="muted">각 섹션 제목(밴드) 위쪽(이전 내용 → 밴드)과 아래쪽(밴드 → 첫 내용) 여백입니다. 날짜 헤더 간격과 별개입니다.</div>
+      <div id="tpHdrGapRows" style="margin-top:10px"></div>
+      <button class="primary" id="tpHdrGapSave" style="margin-top:10px">헤더 간격 저장</button>
+      <div id="tpHdrGapMsg" class="muted" style="margin-top:6px"></div>
+      <hr style="border:0;border-top:1px dashed var(--line);margin:18px 0" />
       <h3>📑 PDF · 인쇄 섹션 순서</h3>
       <div class="muted">PDF와 인쇄(여행 상세) 화면의 섹션 순서를 바꿉니다. ↑ ↓ 버튼으로 순서를 정하고 저장하세요.</div>
       <div id="tpOrderList" style="margin-top:10px"></div>
@@ -618,6 +624,24 @@ export async function viewSettings() {
         await _putSettings({ trip_pdf_date_gap_before: Number($("#tpGapBefore").value), trip_pdf_date_gap_after: Number($("#tpGapAfter").value) });
         $("#tpGapMsg").innerHTML = `<span style="color:var(--ok)">✅ 저장됨 — 다음 PDF부터 적용됩니다.</span>`;
       } catch (e) { $("#tpGapMsg").innerHTML = `<span style="color:var(--warn)">저장 실패: ${esc(e.message || String(e))}</span>`; }
+    };
+    const hdrGaps = JSON.parse(JSON.stringify(st.trip_pdf_header_gaps || {}));
+    $("#tpHdrGapRows").innerHTML = Object.keys(LABELS).map((k) => `
+      <div class="row" style="gap:10px;padding:6px 0;border-bottom:1px solid var(--line)">
+        <span style="flex:1;min-width:140px">${LABELS[k]}</span>
+        <label style="font-size:13px">위 <input type="number" data-hdr-before="${k}" min="0" max="40" value="${hdrGaps[k]?.before ?? 12}" style="width:64px" /> mm</label>
+        <label style="font-size:13px">아래 <input type="number" data-hdr-after="${k}" min="0" max="40" value="${hdrGaps[k]?.after ?? 8}" style="width:64px" /> mm</label>
+      </div>`).join("");
+    $("#tpHdrGapSave").onclick = async () => {
+      try {
+        const gaps = {};
+        for (const k of Object.keys(LABELS)) {
+          gaps[k] = { before: Number(document.querySelector(`[data-hdr-before="${k}"]`).value),
+                      after: Number(document.querySelector(`[data-hdr-after="${k}"]`).value) };
+        }
+        await _putSettings({ trip_pdf_header_gaps: gaps });
+        $("#tpHdrGapMsg").innerHTML = `<span style="color:var(--ok)">✅ 저장됨 — 다음 PDF부터 적용됩니다.</span>`;
+      } catch (e) { $("#tpHdrGapMsg").innerHTML = `<span style="color:var(--warn)">저장 실패: ${esc(e.message || String(e))}</span>`; }
     };
     let curOrder = [...order];
     const renderOrder = () => {

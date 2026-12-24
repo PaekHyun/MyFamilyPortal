@@ -128,13 +128,14 @@ def build_trip_pdf(tid: int) -> tuple[bytes, str]:
         days.setdefault(a.get("date") or f"day{a.get('day_index')}", []).append(a)
     y = H - M
 
-    def header_bar(text, size=14):
-        """밴드 배경 + 왼쪽 액센트 바를 단 섹션 헤더. y를 헤더 아래로 이동."""
+    def header_bar(text, size=14, gap_before=12, gap_after=8):
+        """밴드 배경 + 왼쪽 액센트 바를 단 섹션 헤더. y를 헤더 아래로 이동.
+        gap_before: 이전 내용 → 밴드 위(mm), gap_after: 밴드 아래 → 첫 내용(mm)."""
         nonlocal y
         if y < M + 18 * mm:
             cv.showPage()
             y = H - M
-        y -= 12 * mm  # 이전 섹션 마지막 내용과 밴드 사이의 여백
+        y -= gap_before * mm
         cv.setFillColor(band_fill)
         cv.roundRect(M, y - 8.5 * mm, W - 2 * M, 9 * mm, 2.5 * mm, stroke=0, fill=1)
         cv.setFillColor(accent)
@@ -142,7 +143,7 @@ def build_trip_pdf(tid: int) -> tuple[bytes, str]:
         cv.setFont(f_bold, size)
         cv.setFillColor(ink)
         cv.drawString(M + 8 * mm, y - 6 * mm, text)
-        y -= 16 * mm
+        y -= 8.5 * mm + gap_after * mm
 
     def card_row(text, indent=0, size=11, font=f_body, color=ink, gap=2.2):
         nonlocal y
@@ -152,16 +153,18 @@ def build_trip_pdf(tid: int) -> tuple[bytes, str]:
         y -= draw_para(para(text, font=font, size=size, color=color), M + indent, y, W - 2 * M - indent)
         y -= gap * mm
 
-    def pdf_section(title, lines):
+    def pdf_section(key, title, lines):
         if not lines:
             return
-        header_bar(title)
+        header_bar(title, gap_before=_settings.trip_pdf_header_gap(key, "before"),
+                   gap_after=_settings.trip_pdf_header_gap(key, "after"))
         for line in lines:
             card_row(line, indent=4, size=10.5, gap=2.2)
 
     def render_schedule():
         nonlocal y
-        header_bar("| 일정")
+        header_bar("| 일정", gap_before=_settings.trip_pdf_header_gap("schedule", "before"),
+                   gap_after=_settings.trip_pdf_header_gap("schedule", "after"))
         _first_day = True
         for dkey, items in days.items():
             label = dkey if "-" in dkey else f"{dkey}일차"
@@ -190,15 +193,15 @@ def build_trip_pdf(tid: int) -> tuple[bytes, str]:
 
     renderers = {
         "schedule": render_schedule,
-        "food": lambda: pdf_section("| 맛집", [f"{p.get('date') or ''}  {p.get('title') or ''}"
+        "food": lambda: pdf_section("food", "| 맛집", [f"{p.get('date') or ''}  {p.get('title') or ''}"
                                                f"{f"  ({int(p['price']):,}원)" if p.get('price') else ''}"
                                                f"{'  — ' + p['detail'] if p.get('detail') else ''}"
                                                for p in places if p.get("kind") == "food"]),
-        "stay": lambda: pdf_section("| 숙소", [f"{p.get('date') or ''}  {p.get('title') or ''}"
+        "stay": lambda: pdf_section("stay", "| 숙소", [f"{p.get('date') or ''}  {p.get('title') or ''}"
                                                f"{f"  ({int(p['price']):,}원)" if p.get('price') else ''}"
                                                f"{'  — ' + p['detail'] if p.get('detail') else ''}"
                                                for p in places if p.get("kind") == "stay"]),
-        "checklist": lambda: pdf_section("| 준비물 체크리스트",
+        "checklist": lambda: pdf_section("checklist", "| 준비물 체크리스트",
                                          [f"{'[x]' if c.get('done') else '[ ]'}  {c.get('label') or ''}" for c in checklist]),
     }
     for _key in _settings.trip_pdf_section_order():

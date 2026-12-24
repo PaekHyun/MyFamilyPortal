@@ -46,6 +46,19 @@ def trip_pdf_date_gap_after() -> int:
     return _trip_pdf_mm("trip_pdf_date_gap_after", 5)
 
 
+def trip_pdf_header_gap(key: str, which: str) -> int:
+    """섹션 제목(밴드) 헤더 간격(mm) — before: 이전 내용 → 밴드 위, after: 밴드 아래 → 첫 내용."""
+    default = 12 if which == "before" else 8
+    if key not in TRIP_PDF_SECTION_KEYS or which not in ("before", "after"):
+        return default
+    return _trip_pdf_mm(f"trip_pdf_hdr_{key}_{which}", default)
+
+
+def trip_pdf_header_gaps() -> dict:
+    return {k: {"before": trip_pdf_header_gap(k, "before"), "after": trip_pdf_header_gap(k, "after")}
+            for k in TRIP_PDF_SECTION_KEYS}
+
+
 def trip_pdf_section_order() -> list[str]:
     """PDF·인쇄 섹션 순서 — 유효한 4개 키 전체가 아니면 기본값."""
     raw = _get("trip_pdf_section_order", "")
@@ -422,6 +435,7 @@ def get_settings():
             "trip_pdf_date_gap_before": trip_pdf_date_gap_before(),
             "trip_pdf_date_gap_after": trip_pdf_date_gap_after(),
             "trip_pdf_section_order": trip_pdf_section_order(),
+            "trip_pdf_header_gaps": trip_pdf_header_gaps(),
             "sync_minutes": sync_minutes(), "board_authors": board_authors(),
             "pa_line_height": pa_line_height(), "bd_line_height": bd_line_height(),
             "en_line_height": en_line_height(), "en_ko_line_height": en_ko_line_height(),
@@ -527,6 +541,24 @@ def update_settings(payload: dict):
                     raise HTTPException(400, "간격은 0~40mm 사이 숫자여야 합니다")
                 _set(key, str(v))
                 changed[key] = v
+
+    if "trip_pdf_header_gaps" in payload:
+        gaps = payload["trip_pdf_header_gaps"]
+        if not isinstance(gaps, dict):
+            raise HTTPException(400, "헤더 간격 형식 오류")
+        for key, pair in gaps.items():
+            if key not in TRIP_PDF_SECTION_KEYS or not isinstance(pair, dict):
+                raise HTTPException(400, "헤더 간격 형식 오류")
+            for which in ("before", "after"):
+                if which in pair:
+                    try:
+                        v = int(pair[which])
+                    except Exception:  # noqa: BLE001
+                        raise HTTPException(400, "헤더 간격은 0~40mm 사이 숫자여야 합니다")
+                    if v < 0 or v > 40:
+                        raise HTTPException(400, "헤더 간격은 0~40mm 사이 숫자여야 합니다")
+                    _set(f"trip_pdf_hdr_{key}_{which}", str(v))
+                    changed[f"trip_pdf_hdr_{key}_{which}"] = v
 
     if "trip_pdf_section_order" in payload:
         order = payload["trip_pdf_section_order"]
