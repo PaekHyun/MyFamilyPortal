@@ -166,7 +166,7 @@ async function viewTripList() {
     for (const y of Object.keys(years).sort().reverse()) html += `<h4 style="margin:16px 0 10px">${esc(y)}년</h4>` + years[y].map(item).join("");
     list.innerHTML = html;
     list.querySelectorAll("[data-tid]").forEach((n) => n.onclick = () => go(Number(n.dataset.tid)));
-  }
+  } else {
   for (const t of trips) {
     const card = el(`<div class="card tp-card" data-tid="${t.id}">
       <div class="row" style="justify-content:space-between">
@@ -184,6 +184,7 @@ async function viewTripList() {
     card.onclick = () => { _st.detail = t.id; viewTrips(); };
     list.appendChild(card);
   }
+  }
   renderTripMap($("#tpMap"), undefined, (name) => { _st.q = name; _st.filter = "all"; viewTrips(); }, _st.filter);
 }
 
@@ -192,105 +193,117 @@ async function viewTripList() {
 export async function renderTripMap(box, preloaded, onPick, scope) {
   if (!box) return;
   scope = scope || (onPick ? _st.filter : "domestic");
-  let svgText = null, units = {}, mapData;
+  const NS = "http://www.w3.org/2000/svg";
+  let mapData;
   try {
     mapData = preloaded?.mapData ? preloaded.mapData : await api("/trips/map");
-    if (scope !== "overseas") {
-      const r = await fetch(API + "/trips/map.svg");
-      if (!r.ok) throw new Error(`map.svg HTTP ${r.status}`);
-      svgText = await r.text();
-      units = await api("/trips/map-units.json");
+  } catch (e) {
+    box.innerHTML = `<span style="color:var(--warn)">지도 데이터를 불러오지 못했어요: ${esc(e.message || String(e))}</span>`;
+    return;
+  }
+  const fetchSvg = async (url) => {
+    const r = await fetch(API + url);
+    if (!r.ok) throw new Error(`${url} HTTP ${r.status}`);
+    return r.text();
+  };
+  const visited = (type) => (mapData.cities || []).filter((c) => c.count > 0 && c.trip_type === type);
+
+  // 한국 지도: /map.svg 색칠 + /map-units.json 핀
+  const koreaHolder = async () => {
+    const [svgText, units] = await Promise.all([fetchSvg("/trips/map.svg"), api("/trips/map-units.json")]);
+    const byExact = {}, byBase = {};
+    for (const c of visited("domestic")) {
+      byExact[c.name] = (byExact[c.name] || 0) + c.count;
+      const b = baseName(c.name); byBase[b] = (byBase[b] || 0) + c.count;
+    }
+    const holder = el(`<div class="tp-map-holder"></div>`);
+    holder.innerHTML = svgText;
+    const svg = holder.querySelector("svg");
+    if (!svg) throw new Error("지도 SVG 형식이 이상해요.");
+    svg.setAttribute("style", "width:100%;height:auto;display:block;margin:0 auto");
+    svg.querySelectorAll("path[data-unit]").forEach((pp) => {
+      const n = byExact[pp.dataset.unit] ?? byBase[baseName(pp.dataset.unit)] ?? 0;
+      if (n > 0) { pp.style.fill = mapColor(n); if (onPick) { pp.style.cursor = "pointer"; pp.onclick = () => onPick(pp.dataset.unit); } }
+    });
+    const findAnchor = (name) => units[name] || Object.entries(units).find(([u]) => baseName(u) === baseName(name))?.[1];
+    for (const c of visited("domestic")) {
+      const a = findAnchor(c.name); if (!a) continue;
+      const g = document.createElementNS(NS, "g");
+      const dot = document.createElementNS(NS, "circle");
+      dot.setAttribute("cx", a.cx); dot.setAttribute("cy", a.cy); dot.setAttribute("r", 5);
+      dot.setAttribute("fill", "#d9534f"); dot.setAttribute("stroke", "#fff"); dot.setAttribute("stroke-width", "1.5");
+      const tx = document.createElementNS(NS, "text");
+      tx.setAttribute("x", a.cx + 8); tx.setAttribute("y", a.cy + 4);
+      tx.setAttribute("font-size", "11"); tx.setAttribute("font-weight", "700"); tx.setAttribute("fill", "#5d4037");
+      tx.setAttribute("style", "paint-order:stroke;stroke:#fffdf9;stroke-width:3px");
+      tx.textContent = `${baseName(c.name)} ${c.count}`;
+      g.appendChild(dot); g.appendChild(tx);
+      if (onPick) { g.style.cursor = "pointer"; g.onclick = () => onPick(c.name); }
+      svg.appendChild(g);
+    }
+    holder.appendChild(appendSummaryEl(visited("domestic"), onPick));
+    return holder;
+  };
+
+  // 세계 지도: /world.svg(국가 윤곽 에셋) + 위경도 투영 핀
+  const worldHolder = async () => {
+    const svgText = await fetchSvg("/trips/world.svg");
+    const holder = el(`<div class="tp-map-holder"></div>`);
+    holder.innerHTML = svgText;
+    const svg = holder.querySelector("svg");
+    if (!svg) throw new Error("세계 지도 SVG 형식이 이상해요.");
+    svg.setAttribute("style", "width:100%;height:auto;display:block;margin:0 auto");
+    const px = (lng) => (lng + 180) / 360 * 1000, py = (lat) => (90 - lat) / 180 * 500;
+    for (const c of visited("overseas")) {
+      if (c.lat == null || c.lng == null) continue;
+      const g = document.createElementNS(NS, "g");
+      const dot = document.createElementNS(NS, "circle");
+      dot.setAttribute("cx", px(c.lng)); dot.setAttribute("cy", py(c.lat)); dot.setAttribute("r", 7);
+      dot.setAttribute("fill", mapColor(c.count)); dot.setAttribute("stroke", "#d9534f"); dot.setAttribute("stroke-width", "1.5");
+      const tx = document.createElementNS(NS, "text");
+      tx.setAttribute("x", px(c.lng) + 10); tx.setAttribute("y", py(c.lat) + 4);
+      tx.setAttribute("font-size", "15"); tx.setAttribute("font-weight", "700"); tx.setAttribute("fill", "#5d4037");
+      tx.setAttribute("style", "paint-order:stroke;stroke:#fffdf9;stroke-width:4px");
+      tx.textContent = `${baseName(c.name)} ${c.count}`;
+      g.appendChild(dot); g.appendChild(tx);
+      if (onPick) { g.style.cursor = "pointer"; g.onclick = () => onPick(c.name); }
+      svg.appendChild(g);
+    }
+    holder.appendChild(appendSummaryEl(visited("overseas"), onPick));
+    return holder;
+  };
+
+  box.innerHTML = "";
+  try {
+    if (scope === "overseas") {
+      box.appendChild(await worldHolder());
+    } else if (scope === "all") {
+      // 전체: 국내 지도(왼쪽) + 세계 지도(오른쪽) 좌우 배치. 해외 방문이 없으면 국내만.
+      const row = el(`<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start"></div>`);
+      const kh = await koreaHolder(); kh.style.flex = "1 1 300px"; kh.style.minWidth = "280px";
+      row.appendChild(kh);
+      if (visited("overseas").length) {
+        const wh = await worldHolder(); wh.style.flex = "1 1 300px"; wh.style.minWidth = "280px";
+        row.appendChild(wh);
+      }
+      box.appendChild(row);
+    } else {
+      box.appendChild(await koreaHolder());
     }
   } catch (e) {
     box.innerHTML = `<span style="color:var(--warn)">지도를 불러오지 못했어요: ${esc(e.message || String(e))}</span>`;
-    return;
-  }
-  // 유형별 필터 — 국내/해외 통계 분리(전체=all이면 둘 다)
-  const inScope = (c) => scope === "all" || c.trip_type === scope;
-  const visitedAll = (mapData.cities || []).filter((c) => c.count > 0 && inScope(c));
-  const worldSvg = (cities) => {
-    const W = 460, H = 220, px = (lng) => (lng + 180) / 360 * W, py = (lat) => (90 - lat) / 180 * H;
-    let grid = "";
-    for (let lng = -180; lng <= 180; lng += 30) grid += `<line x1="${px(lng)}" y1="0" x2="${px(lng)}" y2="${H}" stroke="#e8e0d6" stroke-width="1"/>`;
-    for (let lat = -60; lat <= 60; lat += 30) grid += `<line x1="0" y1="${py(lat)}" x2="${W}" y2="${py(lat)}" stroke="#e8e0d6" stroke-width="1"/>`;
-    const pins = cities.filter((c) => c.lat != null && c.lng != null).map((c) =>
-      `<g data-city="${esc(c.name)}" style="cursor:pointer"><circle cx="${px(c.lng)}" cy="${py(c.lat)}" r="5" fill="${mapColor(c.count)}" stroke="#d9534f" stroke-width="1.5"/><text x="${px(c.lng) + 8}" y="${py(c.lat) + 4}" font-size="11" font-weight="700" fill="#5d4037" style="paint-order:stroke;stroke:#fffdf9;stroke-width:3px">${esc(baseName(c.name))} ${c.count}</text></g>`).join("");
-    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:460px;height:auto;display:block;margin:0 auto;background:#f7f9fb;border-radius:14px">${grid}${pins}</svg>`;
-  };
-  // 도시별 방문 횟수 → (정확 이름, 정규화 이름) 두 키로 집계(국내 도시만 — 해외는 세계지도)
-  const byExact = {}, byBase = {};
-  for (const c of (mapData.cities || [])) {
-    if (!c.count || c.trip_type !== "domestic") continue;
-    byExact[c.name] = (byExact[c.name] || 0) + c.count;
-    const b = baseName(c.name);
-    byBase[b] = (byBase[b] || 0) + c.count;
-  }
-  const countOfUnit = (unit) => byExact[unit] ?? byBase[baseName(unit)] ?? 0;
-  const holder = el(`<div class="tp-map-holder"></div>`);
-  if (scope === "overseas") {
-    holder.innerHTML = `<div class="muted" style="margin-bottom:6px">🌍 세계 지도 — 해외 방문 도시(위경도 기준)</div>${worldSvg(visitedAll)}`;
-    box.innerHTML = "";
-    box.appendChild(holder);
-    appendSummary(box, visitedAll, onPick);
-    return;
-  }
-  holder.innerHTML = svgText;
-  const svg = holder.querySelector("svg");
-  if (!svg) { box.innerHTML = `<span style="color:var(--warn)">지도 SVG 형식이 이상해요.</span>`; return; }
-  svg.setAttribute("style", "width:100%;max-width:460px;height:auto;display:block;margin:0 auto");
-  // 색칠 — <style> 블록보다 인라인 style이 우선(주: fill 속성으로는 못 이긴다)
-  svg.querySelectorAll("path[data-unit]").forEach((p) => {
-    const n = countOfUnit(p.dataset.unit);
-    if (n > 0) { p.style.fill = mapColor(n); if (onPick) { p.style.cursor = "pointer"; p.onclick = () => onPick(p.dataset.unit); } }
-  });
-  // 핀 — 방문 도시 × map-units.json 앵커. 원 + 이름(횟수) 라벨
-  const NS = "http://www.w3.org/2000/svg";
-  const findAnchor = (name) => {
-    if (units[name]) return units[name];
-    const b = baseName(name);
-    for (const [u, a] of Object.entries(units)) { if (baseName(u) === b) return a; }
-    return null;
-  };
-  for (const c of (mapData.cities || [])) {
-    if (!c.count || c.trip_type !== "domestic") continue;
-    const a = findAnchor(c.name);
-    if (!a) continue;   // 지도에 없는 도시(예: 해외)는 핀 생략 — 아래 목록에 표시
-    const g = document.createElementNS(NS, "g");
-    const dot = document.createElementNS(NS, "circle");
-    dot.setAttribute("cx", a.cx); dot.setAttribute("cy", a.cy); dot.setAttribute("r", 5);
-    dot.setAttribute("fill", "#d9534f"); dot.setAttribute("stroke", "#fff"); dot.setAttribute("stroke-width", "1.5");
-    const tx = document.createElementNS(NS, "text");
-    tx.setAttribute("x", a.cx + 8); tx.setAttribute("y", a.cy + 4);
-    tx.setAttribute("font-size", "11"); tx.setAttribute("font-weight", "700"); tx.setAttribute("fill", "#5d4037");
-    tx.setAttribute("style", "paint-order:stroke;stroke:#fffdf9;stroke-width:3px");
-    tx.textContent = `${baseName(c.name)} ${c.count}`;
-    g.appendChild(dot); g.appendChild(tx);
-    if (onPick) { g.style.cursor = "pointer"; g.onclick = () => onPick(c.name); }
-    svg.appendChild(g);
-  }
-  box.innerHTML = "";
-  box.appendChild(holder);
-  const domVisited = visitedAll.filter((c) => c.trip_type === "domestic");
-  appendSummary(box, domVisited, onPick);
-  if (scope === "all") {
-    const ov = (mapData.cities || []).filter((c) => c.count > 0 && c.trip_type === "overseas");
-    if (ov.length) {
-      const wbox = el(`<div style="margin-top:14px"><div class="muted" style="margin-bottom:6px">🌍 세계 지도 — 해외 방문 도시(위경도 기준)</div>${worldSvg(ov)}</div>`);
-      box.appendChild(wbox);
-      appendSummary(box, ov, onPick);
-    }
   }
 }
 
-function appendSummary(box, visited, onPick) {
+function appendSummaryEl(visited, onPick) {
   const regions = {};
   for (const c of visited) { if (c.region) regions[c.region] = (regions[c.region] || 0) + c.count; }
   const regList = Object.entries(regions).sort((a, b) => b[1] - a[1]);
   const sum = el(`<div style="margin-top:10px">
     <div class="row" style="gap:4px;margin-bottom:6px">${visited.map((c) => onPick ? `<button class="ghost" data-city="${esc(c.name)}" style="padding:2px 8px">${esc(baseName(c.name))} ${c.count}회</button>` : `<span class="tag">${esc(baseName(c.name))} ${c.count}회</span>`).join("") || `<span class="muted">방문 도시 없음</span>`}</div>
     <div class="muted">${regList.length ? "지역별: " + regList.map(([r, n]) => `${esc(r)} ${n}회`).join(" · ") : "지역별: —"}</div></div>`);
-  box.appendChild(sum);
   if (onPick) sum.querySelectorAll("[data-city]").forEach((b) => b.onclick = () => onPick(b.dataset.city));
+  return sum;
 }
 
 // ── 여행 상세: 기본정보 + 날짜별 타임라인 + 사진 ──────────────────────

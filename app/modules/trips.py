@@ -308,6 +308,15 @@ def map_svg():
     return Response(content=p.read_bytes(), media_type="image/svg+xml")
 
 
+@router.get("/world.svg")
+def world_svg():
+    """세계 지도 SVG 에셋(국가 윤곽, trip_world.py 생성)."""
+    p = _MAP_ASSETS / "world.svg"
+    if not p.exists():
+        raise HTTPException(404, "세계 지도 에셋이 없습니다 — python -m app.trip_world 실행")
+    return Response(content=p.read_bytes(), media_type="image/svg+xml")
+
+
 @router.get("/map-units.json")
 def map_units():
     """지도 단위 핀 앵커 — {unit: {cx, cy}}(SVG 좌표)."""

@@ -230,6 +230,24 @@ def _extract_weather(rows, grid) -> dict[str, str]:
     return out
 
 
+def _extract_checklist(rows) -> list[str]:
+    """일정표 시트 하단의 '준비물' 구역 파싱 → 항목 리스트.
+
+    A열(첫 열)이 '준비물'로 시작하는 행을 마커로, 그 아래 A열 값들을 항목으로 수집한다.
+    날짜·시간이 있는 그리드 행이 다시 나타나면 중단한다(안전장치).
+    """
+    out, on = [], False
+    for row in rows:
+        first = _clean(row[0]) if row else ""
+        if not on:
+            if first.startswith("준비물"):
+                on = True
+            continue
+        if first and not any(_is_date(v, None) or _is_time(v) for v in row[1:]):
+            out.append(first[:80])
+    return out
+
+
 def _match_cities(text: str) -> list[str]:
     found = []
     for canon, base in _CITY_BASE_MAP:
@@ -371,6 +389,7 @@ def parse_domestic(path: str | Path) -> list[dict]:
             "regions": _regions_from_cities(cities), "cities": cities,
             "members": [], "notes": f"출처: {Path(path).name} · 시트 '{ws.title}'",
             "activities": acts, "weather": _extract_weather(rows, grid) if grid else {},
+            "checklist": _extract_checklist(rows),
         })
     wb.close()
     return trips

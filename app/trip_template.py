@@ -5,7 +5,7 @@
 - 시트 1개 = 여행 1건. 시트명 = 'YYYY. M.D ~ M.D 목적지 여행' (임포터가 연도·날짜범위·도시를 추출).
 - 그리드 = 날짜 헤더행(『M월 D일』) × 시간열(HH:MM) × 활동 셀(첫 줄=장소명, 이하=메모/링크/요금 자유 텍스트).
 - 『사용법』시트는 임포터가 건너뛴다(연도·날짜 없음 → skip).
-- 『준비물』시트는 일정표 밑 체크리스트 구역 — A열 항목이 직전 여행의 준비물 체크리스트로 자동 등록된다.
+- 일정표 시트 하단의 '준비물' 구역(A열 항목) — 업로드 시 그 여행의 준비물 체크리스트로 자동 등록된다.
 순수 openpyxl — 실행 시 파일 저장이 아니라 bytes 반환(다운로드 엔드포인트에서 사용).
 """
 from __future__ import annotations
@@ -42,7 +42,7 @@ def _usage_sheet(wb) -> None:
         "   · 둘째 줄 이후 = 메모, 네이버/카카오 지도 링크(https://...), 요금(예: 5,000원) 등",
         "   · 카테고리는 내용에서 자동 추정해요(숙소>이동>식사>관람) — 나중에 여행 탭에서 수정 가능.",
         "",
-        "4) 준비물 — '준비물' 시트 A열에 항목을 한 줄씩 적으면, 업로드 시 일정표(직전 시트) 여행의 체크리스트로 자동 등록돼요.",
+        "4) 준비물 — 일정표 시트의 맨 아래 '준비물' 구역에 A열에 항목을 한 줄씩 적으면, 업로드 시 그 여행의 체크리스트로 자동 등록돼요.",
         "",
         "5) 업로드 — 포털 여행 탭… 임포터 실행: python -m app.trip_xlsx_import <파일경로>",
         "   · 같은 시트를 다시 넣어도 중복 등록되지 않아요(멱등).",
@@ -80,13 +80,13 @@ def build_template_bytes() -> bytes:
     # 예시 활동 2개(형식 시연 — 업로드 전 지우라고 사용법에 안내)
     ws.cell(row=3, column=2, value="김포공항 출발\nKTX/비행기 예약 확인")     # 09:00 × 3월 1일
     ws.cell(row=4, column=3, value="성산일출봉\nhttps://naver.me/example\n성인 5,000원")  # 10:00 × 3월 2일
-    # 준비물 시트 — A열 한 줄씩. 업로드 시 직전(예시) 여행의 체크리스트로 등록된다.
-    ws2 = wb.create_sheet("준비물")
-    ws2.column_dimensions["A"].width = 40
-    hc = ws2.cell(row=1, column=1, value="준비물 항목")
+    # 준비물 구역 — 일정표(시간 행) 아래에 빈 행 1개 두고 '준비물' 헤더 + A열 항목.
+    # 여행마다 준비물이 달라서 시트별(여행별)로 넣는 방식. 업로드 시 이 여행의 체크리스트로 등록된다.
+    base_row = 2 + len(_TIMES) + 1
+    hc = ws.cell(row=base_row, column=1, value="준비물")
     hc.font = Font(bold=True); hc.fill = _HDR_FILL
-    for i, item in enumerate(["여권·신분증", "충전기", "여행자 보험 확인", "간식·물"], start=2):
-        ws2.cell(row=i, column=1, value=item)
+    for i, item in enumerate(["여권·신분증", "충전기", "여행자 보험 확인", "간식·물"], start=base_row + 1):
+        ws.cell(row=i, column=1, value=item)
     _usage_sheet(wb)
     buf = io.BytesIO()
     wb.save(buf)
