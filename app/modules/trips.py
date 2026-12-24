@@ -206,21 +206,60 @@ def list_trips(trip_type: str | None = None, q: str | None = None, limit: int = 
 
 
 @router.get("/upcoming")
-def upcoming(limit: int = 5):
-    """다가올 여행(미래) 우선, 없으면 최근 여행 — 홈 위젯 왼쪽 칸."""
+def upcoming(limit: int = 3, trip_type: str | None = None):
+    """다가올 여행 — 미래(start_date >= 오늘)만, 최대 limit개(기본 3). 과거로 채우지 않는다."""
     _ensure_cities_seeded()
     today = _date.today().isoformat()
-    future = [_trip_dict(r) for r in db.query(
-        "SELECT * FROM trips WHERE start_date >= ? ORDER BY start_date ASC LIMIT ?", (today, limit))]
-    out = future
-    if len(out) < limit:  # 미래 부족하면 최근 과거로 채움
-        past = [_trip_dict(r) for r in db.query(
-            "SELECT * FROM trips WHERE start_date < ? ORDER BY start_date DESC LIMIT ?",
-            (today, limit - len(out)))]
-        out += past
+    sql = "SELECT * FROM trips WHERE start_date >= ?"
+    params: list = [today]
+    if trip_type in _TRIP_TYPES:
+        sql += " AND trip_type = ?"
+        params.append(trip_type)
+    sql += " ORDER BY start_date ASC LIMIT ?"
+    params.append(limit)
+    out = [_trip_dict(r) for r in db.query(sql, tuple(params))]
     for t in out:
         t.update(_dday(t.get("start_date")))
     return {"trips": out}
+
+
+def past_trips(trip_type: str | None = None):
+    """지나간 여행 — 전체(최근순). 홈 위젯에서 다가올 여행 아래에 모두 표시한다."""
+    _ensure_cities_seeded()
+    today = _date.today().isoformat()
+    sql = "SELECT * FROM trips WHERE start_date < ?"
+    params: list = [today]
+    if trip_type in _TRIP_TYPES:
+        sql += " AND trip_type = ?"
+        params.append(trip_type)
+    sql += " ORDER BY start_date DESC"
+    out = [_trip_dict(r) for r in db.query(sql, tuple(params))]
+    for t in out:
+        t.update(_dday(t.get("start_date")))
+    return {"trips": out}
+
+
+def stats_for(trip_type: str):
+    """유형별(국내/해외) 통계 — 총 횟수·도시·연도별·상위 도시·비용을 유형으로 분리 집계."""
+    _ensure_cities_seeded()
+    rows = [r for r in db.query("SELECT start_date, trip_type, total_cost FROM trips")
+            if r["trip_type"] == trip_type]
+    visits = {k: v for k, v in _city_visits().items() if _visit_type(_city_visits(), k) == trip_type}
+    by_year: dict = {}
+    total_cost = 0
+    for r in rows:
+        y = (r["start_date"] or "")[:4]
+        if y.isdigit():
+            by_year[y] = by_year.get(y, 0) + 1
+        total_cost += r["total_cost"] or 0
+    top = sorted(visits.items(), key=lambda kv: (-_visit_count(visits, kv[0]), kv[0]))[:5]
+    return {
+        "total_trips": len(rows),
+        "distinct_cities": len(visits),
+        "by_year": dict(sorted(by_year.items())),
+        "top_cities": [{"city": c, "count": _visit_count(visits, c)} for c, _ in top],
+        "total_cost": total_cost,
+    }
 
 
 @router.get("/stats")
@@ -286,13 +325,19 @@ def map_data():
 
 @router.get("/widget")
 def widget():
-    """홈 화면 여행 탭(3등분) 데이터 — 왼쪽:다가올 여행 / 가운데:방문도시 지도 / 오른쪽:여행 통계."""
-    up = upcoming(limit=3)
+    """홈 여행 위젯(2행×3열) — 국내 행: 다가올(최대 3)·지난 전체 / 방문 지도 / 통계,
+    해외 행: 동일 구성(해외 통계·세계지도 분리)."""
     md = map_data()
-    st = stats()
-    # 가운데 지도용: 방문 횟수 있는 도시만(핀), 시·도 집계는 map_data가 제공.
     visited = [c for c in md["cities"] if c["count"] > 0]
-    return {"upcoming": up["trips"], "map": {"cities": visited, "regions": md["regions"]}, "stats": st}
+    out = {}
+    for ttype in ("domestic", "overseas"):
+        out[ttype] = {
+            "upcoming": upcoming(limit=3, trip_type=ttype)["trips"],
+            "past": past_trips(trip_type=ttype)["trips"],
+            "map": {"cities": visited, "regions": md["regions"]},
+            "stats": stats_for(ttype),
+        }
+    return out
 
 
 # ── 방문 도시 지도 에셋(app/trip_map.py 생성 — SVG 지오메트리 + 핀 앵커) ──

@@ -31,40 +31,54 @@ export async function viewHome() {
         <button class="ghost" id="hmTripsGo" style="padding:4px 12px">여행 탭 열기 →</button>
       </div>
       <div class="hm-trips">
-        <div><h3 class="hm-sub">🧳 다가올 여행</h3><ul id="hmUpcoming"><li class="muted">불러오는 중…</li></ul></div>
-        <div><h3 class="hm-sub">🗺 방문 도시 지도</h3><div id="hmMap" class="muted">불러오는 중…</div></div>
-        <div><h3 class="hm-sub">📊 여행 통계</h3><div id="hmStats" class="muted">불러오는 중…</div></div>
+        <div><h3 class="hm-sub">🇰🇷 국내 · 다가올 여행</h3><ul id="hmUpcoming-domestic"><li class="muted">불러오는 중…</li></ul><div class="hm-past-title">지난 여행</div><ul id="hmPast-domestic" class="hm-past"><li class="muted">불러오는 중…</li></ul></div>
+        <div><h3 class="hm-sub">🗺 국내 방문 지도</h3><div id="hmMap-domestic" class="muted">불러오는 중…</div></div>
+        <div><h3 class="hm-sub">📊 국내 여행 통계</h3><div id="hmStats-domestic" class="muted">불러오는 중…</div></div>
+        <div><h3 class="hm-sub">🌍 해외 · 다가올 여행</h3><ul id="hmUpcoming-overseas"><li class="muted">불러오는 중…</li></ul><div class="hm-past-title">지난 여행</div><ul id="hmPast-overseas" class="hm-past"><li class="muted">불러오는 중…</li></ul></div>
+        <div><h3 class="hm-sub">🗺 해외 방문 지도</h3><div id="hmMap-overseas" class="muted">불러오는 중…</div></div>
+        <div><h3 class="hm-sub">📊 해외 여행 통계</h3><div id="hmStats-overseas" class="muted">불러오는 중…</div></div>
       </div>
     </div>`;
   $("#hmTripsGo").onclick = () => { location.hash = "trips"; };
   loadTripWidget();
 }
 
-// 여행 위젯(단계5) — /trips/widget: 왼쪽 다가올 여행 / 가운데 방문도시 지도 / 오른쪽 통계.
-// 실패 시에도 홈 나머지 카드에는 영향 없이 위젯 안에 오류 문구를 표시한다(빈 폴백 금지).
+// 여행 위젯(2행×3열) — 국내 행 / 해외 행: 다가올 여행(최대 3)·지난 여행(전체) / 방문 지도 / 통계.
 async function loadTripWidget() {
   let w;
   try { w = await api("/trips/widget"); } catch (e) {
-    $("#hmUpcoming").innerHTML = `<li class="muted" style="color:var(--warn)">불러오기 실패: ${esc(e.message || String(e))}</li>`;
-    $("#hmMap").innerHTML = `<span style="color:var(--warn)">불러오기 실패</span>`;
-    $("#hmStats").innerHTML = `<span class="muted" style="color:var(--warn)">불러오기 실패</span>`;
+    ["domestic", "overseas"].forEach((tt) => {
+      const u = $(`#hmUpcoming-${tt}`), m = $(`#hmMap-${tt}`), s = $(`#hmStats-${tt}`);
+      if (u) u.innerHTML = `<li class="muted" style="color:var(--warn)">불러오기 실패: ${esc(e.message || String(e))}</li>`;
+      if (m) m.innerHTML = `<span style="color:var(--warn)">불러오기 실패</span>`;
+      if (s) s.innerHTML = `<span class="muted" style="color:var(--warn)">불러오기 실패</span>`;
+    });
     return;
   }
-  // 왼쪽 — 다가올 여행(D-Day 배지, 클릭 → 여행 상세)
-  const up = w.upcoming || [];
-  $("#hmUpcoming").innerHTML = up.map((t) =>
-    `<li data-ttid="${t.id}" style="cursor:pointer"><span class="pill">${esc(t.dday || "")}</span> ${esc(t.title)}<div class="muted">${esc(t.start_date || "")}${t.end_date && t.end_date !== t.start_date ? " ~ " + esc(t.end_date) : ""}</div></li>`).join("")
-    || `<li class="muted">기록 없음</li>`;
-  $("#hmUpcoming").querySelectorAll("[data-ttid]").forEach((li) => li.onclick = () => gotoTrip(Number(li.dataset.ttid)));
-  // 가운데 — 방문 도시 지도(trips.js의 렌더러 재사용, widget이 담은 지도 데이터로 재요청 생략)
-  renderTripMap($("#hmMap"), { mapData: w.map });
-  // 오른쪽 — 통계
-  const st = w.stats || {};
-  const top = (st.top_cities || []).slice(0, 5).map((c) => `<span class="tag">${esc(c.city)} ${c.count}회</span>`).join(" ");
-  const years = Object.entries(st.by_year || {}).map(([y, n]) => `${y}(${n})`).join(" · ");
-  $("#hmStats").innerHTML = `
-    <div class="big" style="font-size:20px">총 ${st.total_trips || 0}회</div>
-    <div class="muted">국내 ${st.domestic || 0} · 해외 ${st.overseas || 0} · 도시 ${st.distinct_cities || 0}개${st.total_cost ? ` · 경비 ${Number(st.total_cost).toLocaleString("ko-KR")}원` : ""}</div>
-    <div style="margin-top:8px">${top || `<span class="muted">방문 도시 없음</span>`}</div>
-    <div class="muted" style="margin-top:6px">연도별: ${esc(years) || "—"}</div>`;
+  for (const tt of ["domestic", "overseas"]) {
+    const cell = w[tt] || {};
+    const up = cell.upcoming || [];
+    const upEl = $(`#hmUpcoming-${tt}`);
+    upEl.innerHTML = up.map((t) =>
+      `<li data-ttid="${t.id}" style="cursor:pointer"><span class="pill">${esc(t.dday || "")}</span> ${esc(t.title)}<div class="muted">${esc(t.start_date || "")}${t.end_date && t.end_date !== t.start_date ? " ~ " + esc(t.end_date) : ""}</div></li>`).join("")
+      || `<li class="muted">다가올 여행 없음</li>`;
+    upEl.querySelectorAll("[data-ttid]").forEach((li) => li.onclick = () => gotoTrip(Number(li.dataset.ttid)));
+    // 지난 여행은 전부 표시(스크롤)
+    const pastEl = $(`#hmPast-${tt}`);
+    pastEl.innerHTML = (cell.past || []).map((t) =>
+      `<li data-ttid="${t.id}" style="cursor:pointer"><span class="tag">${esc(t.start_date || "")}</span> ${esc(t.title)}</li>`).join("")
+      || `<li class="muted">지난 여행 없음</li>`;
+    pastEl.querySelectorAll("[data-ttid]").forEach((li) => li.onclick = () => gotoTrip(Number(li.dataset.ttid)));
+    // 지도: 국내=한국 지도, 해외=세계지도
+    renderTripMap($(`#hmMap-${tt}`), { mapData: cell.map }, undefined, tt);
+    // 통계: 유형별 분리 집계
+    const st = cell.stats || {};
+    const top = (st.top_cities || []).slice(0, 5).map((c) => `<span class="tag">${esc(c.city)} ${c.count}회</span>`).join(" ");
+    const years = Object.entries(st.by_year || {}).map(([y, n]) => `${y}(${n})`).join(" · ");
+    $(`#hmStats-${tt}`).innerHTML = `
+      <div class="big" style="font-size:20px">총 ${st.total_trips || 0}회</div>
+      <div class="muted">도시 ${st.distinct_cities || 0}개${st.total_cost ? ` · 경비 ${Number(st.total_cost).toLocaleString("ko-KR")}원` : ""}</div>
+      <div style="margin-top:8px">${top || `<span class="muted">방문 도시 없음</span>`}</div>
+      <div class="muted" style="margin-top:6px">연도별: ${esc(years) || "—"}</div>`;
+  }
 }
