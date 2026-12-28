@@ -16,7 +16,7 @@ const vivid = (hex) => {
     h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
     h *= 60;
   }
-  const f = (p, q, t) => { t = ((t % 360) + 360) % 360; if (t < 60) return p + (q - p) * t / 60; if (t < 180) return q; if (t < 300) return p + (q - p) * (300 - t) / 60; return p; };
+  const f = (p, q, t) => { t = ((t % 360) + 360) % 360; if (t < 60) return p + (q - p) * t / 60; if (t < 180) return q; if (t < 210) return p + (q - p) * (240 - t) / 60; return p; };
   const s2 = Math.max(s, 0.85), l2 = Math.min(Math.max(l, 0.48), 0.58);
   const q = l2 < 0.5 ? l2 * (1 + s2) : l2 + s2 - l2 * s2, p = 2 * l2 - q;
   const to = (v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, "0");
