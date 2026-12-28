@@ -92,6 +92,38 @@ export async function viewKid() {
     openKid(b.dataset.open);
   });
 }
+// 청크 업로드: 2MB 단위로 보내 끊겨도 그 청크만 재시도(409면 서버 수신 위치로 동기화).
+async function uploadChunked(eid, file, crop, setStatus) {
+  const init = await post(`/diary-kid/entries/${eid}/upload/init`,
+    { filename: file.name, size: file.size, mime: file.type || null });
+  const { upload_id, chunk_size } = init;
+  let offset = 0;
+  while (offset < file.size) {
+    const slice = file.slice(offset, offset + chunk_size);
+    let done = false;
+    for (let attempt = 0; attempt < 3 && !done; attempt++) {
+      setStatus(`📤 업로드 중… ${file.name} (${Math.round(offset / file.size * 100)}%)`);
+      try {
+        const r = await fetch(`${API}/diary-kid/entries/${eid}/upload/chunk?upload_id=${upload_id}&offset=${offset}`,
+          { method: "POST", body: slice });
+        if (r.status === 409) {   // 서버 수신 위치와 어긋남 → 서버 값으로 재동기화
+          const j = await r.json().catch(() => ({}));
+          const m = String(j.detail || "").match(/(\d+)바이트/);
+          if (m) { offset = Number(m[1]); done = true; }
+          continue;
+        }
+        if (!r.ok) throw new Error(`chunk ${r.status}`);
+        offset += slice.size; done = true;
+      } catch (e) {
+        if (e instanceof TypeError && attempt < 2) { await new Promise((r2) => setTimeout(r2, 1000 * (attempt + 1))); continue; }
+        throw e;
+      }
+    }
+    if (!done) throw new Error(`청크 업로드 실패: ${file.name}`);
+  }
+  return post(`/diary-kid/entries/${eid}/upload/complete`, { upload_id, crop });
+}
+
 async function openKid(id, draftDate) {
   const isNew = !id;
   let e = { diary_date: draftDate || today(), title: "", note: "", media: [] };
@@ -178,17 +210,21 @@ async function openKid(id, draftDate) {
       const media = files.filter((f) => !isAudio(f));
       const audios = files.filter(isAudio);
       if (media.length) {
-        // 파일 1개씩 업로드(여러 장을 한 요청으로 보내면 끊김 한 번에 전체가 실패함).
-        // 네트워크 끊김(TypeError: Failed to fetch)은 최대 2회 재시도(1초→2초 백오프) 후 실패한 파일만 알린다.
+        // 2MB 초과 이미지는 청크 업로드(불안정 링크에서 끊겨도 그 청크만 재시도),
+        // 그 외는 파일 1개씩 단건 업로드. 네트워크 끊김(TypeError)은 최대 2회 재시도.
         const cropOn = dlg.querySelector("#kidCrop").checked ? "true" : "false";
         const failed = [];
         for (const f of media) {
           let ok = false;
           for (let attempt = 0; attempt < 3 && !ok; attempt++) {
-            setStatus(`📤 업로드 중… ${f.name}${attempt ? ` (재시도 ${attempt})` : ""}`);
             try {
-              const fd = new FormData(); fd.append("files", f);
-              await api(`/diary-kid/entries/${id}/images?crop=${cropOn}`, { method: "POST", body: fd });
+              if (f.size > 2 * 1024 * 1024 && (f.type || "").startsWith("image/")) {
+                await uploadChunked(id, f, cropOn === "true", setStatus);
+              } else {
+                setStatus(`📤 업로드 중… ${f.name}`);
+                const fd = new FormData(); fd.append("files", f);
+                await api(`/diary-kid/entries/${id}/images?crop=${cropOn}`, { method: "POST", body: fd });
+              }
               ok = true;
             } catch (e) {
               if (e instanceof TypeError && attempt < 2) { await new Promise((r) => setTimeout(r, 1000 * (attempt + 1))); continue; }

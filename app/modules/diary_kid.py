@@ -10,13 +10,15 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
+import time
 import re
 import sys
 import threading
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 
 from .. import config, db, gcal, utils
@@ -457,6 +459,144 @@ def delete_entry(eid: int):
     return {"ok": True, "google_deleted": cleared}
 
 
+async def _process_photo(eid: int, meta: dict, fname: str, gid: str, crop: bool) -> tuple[list, bool]:
+    """저장된 원본 파일에서 크롭/썸네일 생성 → (saved extras, crop_ok).
+
+    처리 실패는 잡아서 콘솔에 기록하고 원본만 남긴다(업로드 전체 실패로 번지지 않게).
+    """
+    try:
+        data = utils.abs_path(meta["rel_path"]).read_bytes()
+    except OSError:
+        data = b""
+    try:
+        # cv2/PIL 처리는 동기·CPU 집약이라 스레드에서 실행한다(막히면 다음 요청이 함께 실패함).
+        cropped = await asyncio.to_thread(_try_crop, data) if (crop and data) else None
+        extras = []
+        crop_ok = False
+        if cropped:
+            cm = utils.save_upload("diary-kid", f"cropped_{fname}", cropped, str(eid))
+            with db.tx() as c:
+                c.execute("INSERT INTO diary_kid_media(entry_id, role, rel_path, mime, bytes, group_id, created_at) "
+                          "VALUES (?,?,?,?,?,?,?)",
+                          (eid, "cropped", cm["rel_path"], cm["mime"], cm["bytes"], gid, utils.now_iso()))
+            extras.append({"role": "cropped", "rel_path": cm["rel_path"]})
+            crop_ok = True
+        thumb = await asyncio.to_thread(utils.make_thumb, cropped or data) if data else None
+        if thumb:
+            tm = utils.save_upload("diary-kid", f"thumb_{fname}", thumb, str(eid))
+            with db.tx() as c:
+                c.execute("INSERT INTO diary_kid_media(entry_id, role, rel_path, mime, bytes, group_id, created_at) "
+                          "VALUES (?,?,?,?,?,?,?)",
+                          (eid, "thumb", tm["rel_path"], "image/jpeg", tm["bytes"], gid, utils.now_iso()))
+            extras.append({"role": "thumb", "rel_path": tm["rel_path"]})
+        return extras, crop_ok
+    except Exception as e:  # noqa: BLE001
+        print(f"[diary-kid] crop/thumb failed eid={eid} file={fname!r}: {type(e).__name__}: {e}", flush=True)
+        return [], False
+
+
+def _after_photo(eid: int, crop: bool, crop_ok: bool) -> str:
+    """사진 저장 후 마무리: 대표그림 자동 지정 + crop_status 갱신. 반환값은 crop_status."""
+    if not crop:
+        crop_status = "skipped"
+    elif crop_ok:
+        crop_status = "ok"
+    else:
+        crop_status = "original_only"
+    row = db.query_one("SELECT cover_media_id FROM diary_kid_entries WHERE id=?", (eid,))
+    if row is not None and not row["cover_media_id"]:
+        first = db.query_one("SELECT id FROM diary_kid_media WHERE entry_id=? AND role NOT IN ('voice','video') "
+                             "ORDER BY id ASC LIMIT 1", (eid,))
+        if first:
+            with db.tx() as c:
+                c.execute("UPDATE diary_kid_entries SET cover_media_id=? WHERE id=?", (first["id"], eid))
+    with db.tx() as c:
+        c.execute("UPDATE diary_kid_entries SET crop_status=?, updated_at=? WHERE id=?",
+                  (crop_status, utils.now_iso(), eid))
+    return crop_status
+
+
+# ── 청크 업로드(모바일/Tailscale 등 불안정 링크용): 2MB 단위로 보내 끊겨도 그 청크만 재시도 ──
+_CHUNK_SIZE = 2 * 1024 * 1024
+_UPLOADS: dict[str, dict] = {}
+
+
+def _upload_part_path(upload_id: str) -> Path:
+    return config.FILES_DIR / ".uploads" / f"{upload_id}.part"
+
+
+def _get_upload(upload_id: str) -> dict:
+    info = _UPLOADS.get(upload_id)
+    if not info:
+        raise HTTPException(404, "upload not found (서버가 재시작됐을 수 있어요 — 처음부터 다시 시도하세요)")
+    return info
+
+
+@router.post("/entries/{eid}/upload/init")
+def upload_init(eid: int, payload: dict):
+    if not db.query_one("SELECT id FROM diary_kid_entries WHERE id=? AND deleted_at IS NULL", (eid,)):
+        raise HTTPException(404, "entry not found")
+    # 만료 정리(1시간 지난 미완성 업로드)
+    now = time.time()
+    for k in [k for k, v in _UPLOADS.items() if now - v["created"] > 3600]:
+        try: _upload_part_path(k).unlink(missing_ok=True)
+        except OSError: pass
+        _UPLOADS.pop(k, None)
+    uid = uuid.uuid4().hex[:16]
+    folder = config.FILES_DIR / ".uploads"; folder.mkdir(parents=True, exist_ok=True)
+    _upload_part_path(uid).write_bytes(b"")
+    _UPLOADS[uid] = {"eid": eid, "filename": payload.get("filename") or "img.jpg",
+                     "size": int(payload.get("size") or 0), "mime": payload.get("mime") or None,
+                     "created": now}
+    return {"upload_id": uid, "chunk_size": _CHUNK_SIZE}
+
+
+@router.post("/entries/{eid}/upload/chunk")
+async def upload_chunk(eid: int, request: Request, upload_id: str, offset: int):
+    info = _get_upload(upload_id)
+    if info["eid"] != eid:
+        raise HTTPException(403, "upload belongs to another entry")
+    part = _upload_part_path(upload_id)
+    received = part.stat().st_size if part.exists() else 0
+    if offset != received:
+        raise HTTPException(409, f"offset mismatch (서버는 {received}바이트까지 받음)")
+    body = await request.body()
+    if not body:
+        raise HTTPException(400, "empty chunk")
+    with open(part, "ab") as out:
+        out.write(body)
+    return {"upload_id": upload_id, "received": received + len(body)}
+
+
+@router.post("/entries/{eid}/upload/complete")
+async def upload_complete(eid: int, payload: dict):
+    uid = payload.get("upload_id") or ""
+    info = _get_upload(uid)
+    if info["eid"] != eid:
+        raise HTTPException(403, "upload belongs to another entry")
+    part = _upload_part_path(uid)
+    if not part.exists():
+        raise HTTPException(404, "upload part missing")
+    if info["size"] and part.stat().st_size != info["size"]:
+        raise HTTPException(400, f"size mismatch: 기대 {info['size']}바이트, 받은 {part.stat().st_size}바이트")
+    fname = utils.safe_name(info["filename"])
+    folder = config.FILES_DIR / "diary-kid" / str(eid); folder.mkdir(parents=True, exist_ok=True)
+    final = folder / f"{uuid.uuid4().hex[:8]}_{fname}"
+    shutil.move(str(part), str(final))
+    meta = {"rel_path": f"diary-kid/{eid}/{final.name}", "bytes": final.stat().st_size,
+            "mime": info["mime"] or utils.guess_mime(fname)}
+    gid = uuid.uuid4().hex[:12]
+    with db.tx() as c:
+        c.execute("INSERT INTO diary_kid_media(entry_id, role, rel_path, mime, bytes, group_id, created_at) "
+                  "VALUES (?,?,?,?,?,?,?)",
+                  (eid, "original", meta["rel_path"], meta["mime"], meta["bytes"], gid, utils.now_iso()))
+    extras, crop_ok = await _process_photo(eid, meta, fname, gid, bool(payload.get("crop", True)))
+    crop_status = _after_photo(eid, bool(payload.get("crop", True)), crop_ok)
+    _UPLOADS.pop(uid, None)
+    return {"entry_id": eid, "crop_status": crop_status,
+            "media": [{"role": "original", "rel_path": meta["rel_path"]}] + extras}
+
+
 @router.post("/entries/{eid}/images")
 async def upload_images(eid: int, files: list[UploadFile] = File(...), crop: bool = True):
     if not db.query_one("SELECT id FROM diary_kid_entries WHERE id=? AND deleted_at IS NULL", (eid,)):
@@ -482,51 +622,10 @@ async def upload_images(eid: int, files: list[UploadFile] = File(...), crop: boo
                       "VALUES (?,?,?,?,?,?,?)",
                       (eid, "original", meta["rel_path"], meta["mime"], meta["bytes"], gid, utils.now_iso()))
         saved.append({"role": "original", "rel_path": meta["rel_path"]})
-        # 크롭/썸네일은 저장된 파일에서 처리 — 처리 실패가 업로드 전체를 깨뜨리지 않게 한다.
-        try:
-            data = utils.abs_path(meta["rel_path"]).read_bytes()
-        except OSError:
-            data = b""
-        # 크롭은 사용자가 요청(crop=true)할 때만 시도. cv2/PIL 처리는 동기·CPU 집약이라
-        # 이벤트 루프를 막지 않도록 스레드에서 실행한다(막히면 다음 업로드 요청이 함께 실패함).
-        try:
-            cropped = await asyncio.to_thread(_try_crop, data) if (crop and data) else None
-            if cropped:
-                cm = utils.save_upload("diary-kid", f"cropped_{uf.filename or 'img.jpg'}", cropped, str(eid))
-                with db.tx() as c:
-                    c.execute("INSERT INTO diary_kid_media(entry_id, role, rel_path, mime, bytes, group_id, created_at) "
-                              "VALUES (?,?,?,?,?,?,?)",
-                              (eid, "cropped", cm["rel_path"], cm["mime"], cm["bytes"], gid, utils.now_iso()))
-                saved.append({"role": "cropped", "rel_path": cm["rel_path"]})
-                crop_ok = True
-            # 썸네일(스레드 실행 — 이벤트 루프 차단 방지)
-            thumb = await asyncio.to_thread(utils.make_thumb, cropped or data) if data else None
-            if thumb:
-                tm = utils.save_upload("diary-kid", f"thumb_{uf.filename or 'img.jpg'}", thumb, str(eid))
-                with db.tx() as c:
-                    c.execute("INSERT INTO diary_kid_media(entry_id, role, rel_path, mime, bytes, group_id, created_at) "
-                              "VALUES (?,?,?,?,?,?,?)",
-                              (eid, "thumb", tm["rel_path"], "image/jpeg", tm["bytes"], gid, utils.now_iso()))
-                saved.append({"role": "thumb", "rel_path": tm["rel_path"]})
-        except Exception as e:  # noqa: BLE001 — 원본은 이미 저장됨. 크롭/썸네일 실패만 기록하고 계속 진행
-            print(f"[diary-kid] crop/thumb failed eid={eid} file={fname!r}: {type(e).__name__}: {e}", flush=True)
-    if not crop:
-        crop_status = "skipped"      # 사용자가 크롭 안 함
-    elif crop_ok:
-        crop_status = "ok"
-    else:
-        crop_status = "original_only"
-    # 대표그림이 없으면, 이 일기의 첫 사진을 자동 대표으로 지정
-    row = db.query_one("SELECT cover_media_id FROM diary_kid_entries WHERE id=?", (eid,))
-    if row is not None and not row["cover_media_id"]:
-        first = db.query_one("SELECT id FROM diary_kid_media WHERE entry_id=? AND role NOT IN ('voice','video') "
-                             "ORDER BY id ASC LIMIT 1", (eid,))
-        if first:
-            with db.tx() as c:
-                c.execute("UPDATE diary_kid_entries SET cover_media_id=? WHERE id=?", (first["id"], eid))
-    with db.tx() as c:
-        c.execute("UPDATE diary_kid_entries SET crop_status=?, updated_at=? WHERE id=?",
-                  (crop_status, utils.now_iso(), eid))
+        extras, ok = await _process_photo(eid, meta, fname, gid, crop)
+        saved.extend(extras)
+        crop_ok = crop_ok or ok
+    crop_status = _after_photo(eid, crop, crop_ok)
     return {"entry_id": eid, "crop_status": crop_status, "media": saved}
 
 
