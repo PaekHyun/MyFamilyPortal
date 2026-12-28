@@ -478,6 +478,12 @@ def get_trip(tid: int):
             by_cat[a["category"]] = by_cat.get(a["category"], 0) + a["price"]
     trip["cost_by_category"] = by_cat
     trip["activity_cost_total"] = sum(by_cat.values())
+    # 직접 입력 경비(7): 날짜·내용·금액 목록 + 'manual' 카테고리로 차트 합산
+    trip["costs"] = [dict(r) for r in db.query(
+        "SELECT * FROM trip_costs WHERE trip_id=? ORDER BY date, sort_order, id", (tid,))]
+    trip["manual_cost_total"] = sum(int(c.get("amount") or 0) for c in trip["costs"])
+    if trip["manual_cost_total"]:
+        by_cat["manual"] = by_cat.get("manual", 0) + trip["manual_cost_total"]
     # 날씨(5): 날짜별 메모 맵
     trip["weather"] = {r["date"]: r["weather"] for r in
                        db.query("SELECT date, weather FROM trip_weather WHERE trip_id=?", (tid,)) if r["weather"]}
@@ -736,31 +742,129 @@ def delete_checklist(cid: int):
     return {"ok": True}
 
 
+def _place_date_or_none(v):
+    """맛집·숙소 날짜는 선택 — 빈 값이면 None(날짜 없음)."""
+    v = (str(v).strip() if v else "")
+    return v or None
+
+
 @router.post("/{tid}/places")
 def add_place(tid: int, payload: dict):
-    """맛집·숙소 전용 항목 추가(날짜 필수, 시간 없음)."""
+    """맛집·숙소 전용 항목 추가(날짜 선택, 시간 없음)."""
     if not db.query_one("SELECT id FROM trips WHERE id=?", (tid,)):
         raise HTTPException(404, "여행을 찾을 수 없습니다")
     kind = payload.get("kind")
     if kind not in ("food", "stay"):
         raise HTTPException(400, "kind는 food 또는 stay")
     title = (payload.get("title") or "").strip()
-    if not title or not payload.get("date"):
-        raise HTTPException(400, "제목과 날짜를 입력하세요")
+    if not title:
+        raise HTTPException(400, "제목을 입력하세요")
     nxt = (db.query_one("SELECT COALESCE(MAX(sort_order),-1)+1 AS n FROM trip_places WHERE trip_id=?", (tid,)) or {})["n"]
     with db.tx() as c:
         cur = c.execute("INSERT INTO trip_places(trip_id, kind, date, title, detail, place_link, price, sort_order, created_at) "
                   "VALUES (?,?,?,?,?,?,?,?,?)",
-                  (tid, kind, payload["date"], title, payload.get("detail"), payload.get("place_link"),
+                  (tid, kind, _place_date_or_none(payload.get("date")), title, payload.get("detail"), payload.get("place_link"),
                    payload.get("price"), nxt, utils.now_iso()))
         new_id = cur.lastrowid
     return {"ok": True, "id": new_id}
+
+
+@router.patch("/places/{pid}")
+def update_place(pid: int, payload: dict):
+    """맛집·숙소 항목 수정(제목·날짜·상세·링크·가격)."""
+    row = db.query_one("SELECT * FROM trip_places WHERE id=?", (pid,))
+    if not row:
+        raise HTTPException(404, "항목을 찾을 수 없습니다")
+    sets, vals = [], []
+    if "title" in payload:
+        title = (payload.get("title") or "").strip()
+        if not title:
+            raise HTTPException(400, "제목을 입력하세요")
+        sets.append("title=?"); vals.append(title)
+    if "date" in payload:
+        sets.append("date=?"); vals.append(_place_date_or_none(payload.get("date")))
+    for k in ("detail", "place_link", "price"):
+        if k in payload:
+            sets.append(f"{k}=?"); vals.append(payload.get(k))
+    if not sets:
+        return {"ok": True}
+    vals.append(pid)
+    with db.tx() as c:
+        c.execute(f"UPDATE trip_places SET {', '.join(sets)} WHERE id=?", tuple(vals))
+    return {"ok": True}
 
 
 @router.delete("/places/{pid}")
 def delete_place(pid: int):
     with db.tx() as c:
         c.execute("DELETE FROM trip_places WHERE id=?", (pid,))
+    return {"ok": True}
+
+
+@router.patch("/{tid}/memo")
+def set_memo(tid: int, payload: dict):
+    """여행별 메모(하나만) 저장 — 메모장용. 빈 문자열이면 비움."""
+    if not db.query_one("SELECT id FROM trips WHERE id=?", (tid,)):
+        raise HTTPException(404, "여행을 찾을 수 없습니다")
+    memo = (payload.get("memo") or "").strip()
+    with db.tx() as c:
+        c.execute("UPDATE trips SET memo=? WHERE id=?", (memo or None, tid))
+    return {"ok": True, "memo": memo or None}
+
+
+@router.post("/{tid}/costs")
+def add_cost(tid: int, payload: dict):
+    """직접 입력 경비 추가(날짜 선택). 일정 price 집계와 별개로 저장한다."""
+    if not db.query_one("SELECT id FROM trips WHERE id=?", (tid,)):
+        raise HTTPException(404, "여행을 찾을 수 없습니다")
+    title = (payload.get("title") or "").strip()
+    try:
+        amount = int(payload.get("amount") or 0)
+    except Exception:  # noqa: BLE001
+        raise HTTPException(400, "금액은 숫자여야 합니다")
+    if not title or amount <= 0:
+        raise HTTPException(400, "내용과 금액(0보다 큰 숫자)을 입력하세요")
+    nxt = (db.query_one("SELECT COALESCE(MAX(sort_order),-1)+1 AS n FROM trip_costs WHERE trip_id=?", (tid,)) or {})["n"]
+    with db.tx() as c:
+        cur = c.execute("INSERT INTO trip_costs(trip_id, date, title, amount, sort_order, created_at) VALUES (?,?,?,?,?,?)",
+                        (tid, _place_date_or_none(payload.get("date")), title, amount, nxt, utils.now_iso()))
+        new_id = cur.lastrowid
+    return {"ok": True, "id": new_id}
+
+
+@router.patch("/costs/{cid}")
+def update_cost(cid: int, payload: dict):
+    row = db.query_one("SELECT * FROM trip_costs WHERE id=?", (cid,))
+    if not row:
+        raise HTTPException(404, "경비 항목을 찾을 수 없습니다")
+    sets, vals = [], []
+    if "title" in payload:
+        title = (payload.get("title") or "").strip()
+        if not title:
+            raise HTTPException(400, "내용을 입력하세요")
+        sets.append("title=?"); vals.append(title)
+    if "date" in payload:
+        sets.append("date=?"); vals.append(_place_date_or_none(payload.get("date")))
+    if "amount" in payload:
+        try:
+            amount = int(payload.get("amount") or 0)
+        except Exception:  # noqa: BLE001
+            raise HTTPException(400, "금액은 숫자여야 합니다")
+        if amount <= 0:
+            raise HTTPException(400, "금액은 0보다 커야 합니다")
+        sets.append("amount=?"); vals.append(amount)
+    if not sets:
+        return {"ok": True}
+    vals.append(cid)
+    with db.tx() as c:
+        c.execute(f"UPDATE trip_costs SET {', '.join(sets)} WHERE id=?", tuple(vals))
+    return {"ok": True}
+
+
+@router.delete("/costs/{cid}")
+def delete_cost(cid: int):
+    with db.tx() as c:
+        c.execute("DELETE FROM trip_costs WHERE id=?", (cid,))
     return {"ok": True}
 
 

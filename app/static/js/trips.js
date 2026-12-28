@@ -7,7 +7,7 @@ const CATS = { sight: ["🎡", "관람"], food: ["🍽", "식사"], stay: ["🏨
 const catOf = (c) => CATS[c] || CATS.etc;
 
 // 화면 상태 — 필터(전체/국내/해외)·검색어·열린 여행(상세). 모듈 재진입 시 유지된다.
-const _st = { filter: "all", q: "", detail: null, view: "grid" };
+const _st = { filter: "all", q: "", detail: null, view: "timeline" };
 
 // 지도 색상 — 방문 횟수별 파스텔 (참고 인포그래픽: 3회 분홍 / 2회 주황 / 1회 노랑 / 미방문 회색)
 const MAP_COLORS = { 3: "#f4a7b9", 2: "#f7b267", 1: "#f2d98c" };
@@ -21,7 +21,12 @@ const koDate = (s) => {
 };
 const fmtRange = (t) => (!t.start_date ? "" : t.start_date === t.end_date ? koDate(t.start_date) : `${koDate(t.start_date)} ~ ${koDate(t.end_date)}`);
 const won = (n) => (n ? `${Number(n).toLocaleString("ko-KR")}원` : "");
-const placeRow = (a) => `<div class="tp-act"><div class="row" style="gap:8px"><span class="muted">${esc(a.date || "")} ${esc(a.time_slot || "")}</span><b>${esc(a.title)}</b>${a.price ? `<span class="tag">${won(a.price)}</span>` : ""}${a.place_link ? `<a href="${esc(a.place_link)}" target="_blank" rel="noopener" style="font-size:13px">🗺 지도</a>` : ""}<button class="ghost" data-place-del="${a.id}" style="padding:1px 7px;color:var(--warn);margin-left:auto">✕</button></div>${a.detail ? `<div class="muted" style="margin-top:2px;white-space:pre-wrap">${nl2br(a.detail)}</div>` : ""}</div>`;
+const placeRow = (a) => `<div class="tp-act" data-place='${esc(JSON.stringify(a))}'>
+  <div class="row" style="gap:8px">${a.date ? `<span class="muted">${esc(a.date)}</span>` : ""}<b>${esc(a.title)}</b>${a.price ? `<span class="tag">${won(a.price)}</span>` : ""}<button class="ghost" data-place-edit="${a.id}" title="수정" style="padding:1px 7px;margin-left:auto">✎</button><button class="ghost" data-place-del="${a.id}" style="padding:1px 7px;color:var(--warn)">✕</button></div>
+  ${(a.place_link || a.detail) ? `<div style="margin:2px 0 0 4px;font-size:13px">${a.place_link ? `<a href="${esc(a.place_link)}" target="_blank" rel="noopener">🗺 지도 링크</a>` : ""}${a.detail ? `<div class="muted" style="margin-top:2px;white-space:pre-wrap">${nl2br(a.detail)}</div>` : ""}</div>` : ""}</div>`;
+
+const costRow = (c) => `<div class="tp-act" data-cost='${esc(JSON.stringify(c))}'>
+  <div class="row" style="gap:8px">${c.date ? `<span class="muted">${esc(c.date)}</span>` : ""}<b>${esc(c.title)}</b><span class="tag">${won(c.amount)}</span><button class="ghost" data-cost-edit="${c.id}" title="수정" style="padding:1px 7px;margin-left:auto">✎</button><button class="ghost" data-cost-del="${c.id}" style="padding:1px 7px;color:var(--warn)">✕</button></div></div>`;
 
 const costBars = (byCat) => {
   const rows = Object.entries(byCat || {}).sort((a, b) => b[1] - a[1]);
@@ -372,13 +377,14 @@ async function viewTripDetail(tid) {
   }).join("") || `<div class="card muted">아직 일정이 없어요 — '일정 추가'로 기록해 보세요.</div>`;
 
   const photos = t.photos || [];
-  const photoHtml = photos.map((p) => `<div class="tp-photo">
+  const photoTile = (p) => `<div class="tp-photo">
       <img class="thumb" data-src="${API}/trips/photos/${p.id}" src="${API}/trips/photos/${p.id}?thumb=1" loading="lazy" />
       <div class="row" style="gap:4px;margin-top:2px">
         ${p.caption ? `<span class="tag" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(p.caption)}">${esc(p.caption)}</span>` : `<span style="flex:1"></span>`}
         <button class="ghost" data-pcap="${p.id}" title="캡션" style="padding:1px 7px">✏️</button>
         <button class="ghost" data-pdel="${p.id}" title="삭제" style="padding:1px 7px;color:var(--warn)">✕</button>
-      </div></div>`).join("");
+      </div></div>`;
+  const photoHtml = photos.map(photoTile).join("");
 
   v.innerHTML = `
     <div class="card" style="margin-bottom:14px">
@@ -420,6 +426,16 @@ async function viewTripDetail(tid) {
         <span class="muted">${t.activity_cost_total ? `일정 합계 <b>${won(t.activity_cost_total)}</b>` : ""}${t.total_cost ? ` · 총 경비 ${won(t.total_cost)}` : ""}</span>
       </div>
       <div style="margin-top:8px">${costBars(t.cost_by_category)}</div>
+      <div style="margin-top:14px;border-top:1px dashed var(--border);padding-top:12px">
+        <div class="muted" style="margin-bottom:8px;font-weight:700">✏️ 직접 입력 경비 <span class="muted" style="font-weight:400">— 일정과 별개로 날짜·내용·금액을 직접 기록 (수동 합계 ${won(t.manual_cost_total || 0)})</span></div>
+        <div id="tpCostList">${(t.costs || []).map(costRow).join("") || `<div class="muted">직접 입력한 경비가 없어요.</div>`}</div>
+        <div class="tp-add-form row" style="gap:6px;margin-top:12px;flex-wrap:wrap">
+          <input data-cost-date inputmode="numeric" placeholder="날짜 (예: 3/1, 선택)" style="width:150px" />
+          <input data-cost-title placeholder="내용 *" class="grow" style="min-width:140px" />
+          <input type="number" min="1" data-cost-amount placeholder="금액(원) *" style="width:120px" />
+          <button class="primary" id="tpCostAdd" style="padding:5px 12px">+ 추가</button>
+        </div>
+      </div>
     </div>
     <div class="card" data-tsec="food" style="margin-bottom:14px">
       <h3 style="margin:0">🍽 맛집 <span class="muted" style="font-weight:400" id="tpPlaceCount-food">(${t.restaurants.length}곳)</span></h3>
@@ -431,6 +447,7 @@ async function viewTripDetail(tid) {
         <input data-place-title="food" placeholder="맛집 이름 *" class="grow" style="min-width:140px" />
         <input data-place-link="food" placeholder="지도 링크 (선택)" class="grow" style="min-width:140px" />
         <input type="number" min="0" data-place-price="food" placeholder="가격(원)" style="width:110px" />
+        <input data-place-detail="food" placeholder="추가사항 (선택)" class="grow" style="min-width:140px" />
         <button class="primary" data-place-add="food" style="padding:5px 12px">+ 추가</button>
       </div>
       </div>
@@ -445,6 +462,7 @@ async function viewTripDetail(tid) {
         <input data-place-title="stay" placeholder="숙소 이름 *" class="grow" style="min-width:140px" />
         <input data-place-link="stay" placeholder="지도 링크 (선택)" class="grow" style="min-width:140px" />
         <input type="number" min="0" data-place-price="stay" placeholder="가격(원)" style="width:110px" />
+        <input data-place-detail="stay" placeholder="추가사항 (선택)" class="grow" style="min-width:140px" />
         <button class="primary" data-place-add="stay" style="padding:5px 12px">+ 추가</button>
       </div>
       </div>
@@ -461,6 +479,11 @@ async function viewTripDetail(tid) {
         </div>
       </div>
       <div id="tpCkMsg" style="color:var(--warn);margin-top:6px;font-size:13px"></div>
+    </div>
+    <div class="card" style="margin-bottom:14px">
+      <h3 style="margin:0">📝 메모 <span class="muted" style="font-weight:400">— 이 여행에만 저장되는 메모장</span></h3>
+      <textarea id="tpMemo" placeholder="자잘한 것들을 여기에 적어두세요…" style="width:100%;min-height:90px;margin-top:10px;box-sizing:border-box">${esc(t.memo || "")}</textarea>
+      <div class="row" style="margin-top:8px;gap:8px"><button class="primary" id="tpMemoSave">메모 저장</button><span id="tpMemoMsg" class="muted"></span></div>
     </div>
     <div class="card">
       <div class="row" style="justify-content:space-between">
@@ -482,6 +505,56 @@ async function viewTripDetail(tid) {
     const parent = anchor.parentNode;
     cards.forEach((c) => parent.insertBefore(c, anchor));
   }).catch(() => {});
+  $("#tpMemoSave").onclick = async () => {
+    try {
+      await patch(`/trips/${tid}/memo`, { memo: $("#tpMemo").value });
+      $("#tpMemoMsg").innerHTML = `<span style="color:var(--ok)">✅ 저장됨</span>`;
+    } catch (e) { $("#tpMemoMsg").innerHTML = `<span style="color:var(--warn)">저장 실패: ${esc(e.message || String(e))}</span>`; }
+  };
+  const bindCostRows = () => {
+    v.querySelectorAll("[data-cost-del]").forEach((b) => { b.onclick = async () => {
+      if (!confirm("이 경비를 삭제할까요?")) return;
+      try { await del(`/trips/costs/${b.dataset.costDel}`); b.closest(".tp-act").remove(); }
+      catch (e) { alert("삭제 실패: " + (e.message || e)); } }; });
+    v.querySelectorAll("[data-cost-edit]").forEach((b) => { b.onclick = async () => {
+      const row = b.closest(".tp-act"); const c = JSON.parse(row.dataset.cost || "{}");
+      row.outerHTML = `<div class="tp-act" data-editing="1" style="border:1px solid var(--line);border-radius:8px;padding:8px">
+        <div class="row" style="gap:6px;flex-wrap:wrap">
+          <input data-e-date inputmode="numeric" placeholder="날짜 (예: 3/1, 선택)" value="${esc(c.date || "")}" style="width:130px" />
+          <input data-e-title placeholder="내용 *" value="${esc(c.title || "")}" class="grow" style="min-width:130px" />
+          <input type="number" min="1" data-e-amount placeholder="금액(원) *" value="${c.amount ?? ""}" style="width:110px" />
+          <button class="primary" data-e-save style="padding:4px 12px">저장</button>
+          <button class="ghost" data-e-cancel style="padding:4px 12px">취소</button></div></div>`;
+      const er = v.querySelector("[data-editing]");
+      er.querySelector("[data-e-cancel]").onclick = () => { er.outerHTML = costRow(c); bindCostRows(); };
+      er.querySelector("[data-e-save]").onclick = async () => {
+        const title = er.querySelector("[data-e-title]").value.trim();
+        const rawDate = er.querySelector("[data-e-date]").value.trim();
+        const date = rawDate ? parsePlaceDate(rawDate) : null;
+        if (!title || rawDate && !date) { alert("내용과 날짜 형식을 확인하세요."); return; }
+        try {
+          await patch(`/trips/costs/${c.id}`, { title, date, amount: Number(er.querySelector("[data-e-amount]").value) });
+          er.outerHTML = costRow({ ...c, title, date, amount: Number(er.querySelector("[data-e-amount]").value) });
+          bindCostRows();
+        } catch (e) { alert("수정 실패: " + (e.message || e)); }
+      };
+    }; });
+  };
+  bindCostRows();
+  $("#tpCostAdd").onclick = async () => {
+    const title = v.querySelector("[data-cost-title]").value.trim();
+    const amount = Number(v.querySelector("[data-cost-amount]").value);
+    const date = parsePlaceDate(v.querySelector("[data-cost-date]").value);
+    if (!title || !amount || amount <= 0) { alert("내용과 금액(0보다 큰 숫자)을 입력하세요."); return; }
+    try {
+      const r = await post(`/trips/${tid}/costs`, { date, title, amount });
+      const listEl = $("#tpCostList");
+      const empty = listEl.querySelector(".muted"); if (empty) empty.remove();
+      listEl.insertAdjacentHTML("beforeend", costRow({ id: r.id || Date.now(), date, title, amount }));
+      bindCostRows();
+      ["title", "amount", "date"].forEach((k) => { const elx = v.querySelector(`[data-cost-${k}]`); if (elx) elx.value = ""; });
+    } catch (e) { alert("추가 실패: " + (e.message || e)); }
+  };
   $("#tpBack").onclick = () => { _st.detail = null; viewTrips(); };
   $("#tpEdit").onclick = () => openTripDialog(t);
   $("#tpDel").onclick = async () => {
@@ -542,9 +615,50 @@ async function viewTripDetail(tid) {
           row.remove();
           const n = listEl.querySelectorAll(".tp-act").length;
           if (!n) listEl.innerHTML = `<div class="muted">아직 없어요 — 아래에서 추가해 보세요.</div>`;
-          const kind = listEl.id.replace("tpPlaceList-", "");
+          const kind = container.id.replace("tpPlaceList-", "");
           const cnt = $(`#tpPlaceCount-${kind}`); if (cnt) cnt.textContent = `(${n}곳)`;
         } catch (e) { alert("삭제 실패: " + (e.message || e)); }
+      };
+    });
+    container.querySelectorAll("[data-place-edit]").forEach((b) => {
+      b.onclick = async () => {
+        const row = b.closest(".tp-act");
+        const a = JSON.parse(row.dataset.place || "{}");
+        const kind = container.id.replace("tpPlaceList-", "");
+        const editHtml = `<div class="tp-act" data-editing="1" style="border:1px solid var(--line);border-radius:8px;padding:8px">
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            <input data-e-date inputmode="numeric" placeholder="날짜 (예: 3/1, 선택)" value="${esc(a.date || "")}" style="width:130px" />
+            <input data-e-title placeholder="이름 *" value="${esc(a.title || "")}" class="grow" style="min-width:130px" />
+            <input data-e-link placeholder="지도 링크 (선택)" value="${esc(a.place_link || "")}" class="grow" style="min-width:130px" />
+            <input type="number" min="0" data-e-price placeholder="가격(원)" value="${a.price ?? ""}" style="width:100px" />
+          </div>
+          <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">
+            <input data-e-detail placeholder="추가사항 (선택)" value="${esc(a.detail || "")}" class="grow" style="min-width:200px" />
+            <button class="primary" data-e-save style="padding:4px 12px">저장</button>
+            <button class="ghost" data-e-cancel style="padding:4px 12px">취소</button>
+          </div></div>`;
+        row.outerHTML = editHtml;
+        const editRow = container.querySelector("[data-editing]");
+        const cancel = () => { editRow.outerHTML = placeRow(a); bindPlaceRows(container); };
+        editRow.querySelector("[data-e-cancel]").onclick = cancel;
+        editRow.querySelector("[data-e-save]").onclick = async () => {
+          const title = editRow.querySelector("[data-e-title]").value.trim();
+          if (!title) { alert("제목을 입력하세요."); return; }
+          const rawDate = editRow.querySelector("[data-e-date]").value.trim();
+          const date = rawDate ? parsePlaceDate(rawDate) : null;
+          if (rawDate && !date) { alert("날짜 형식을 확인하세요 (예: 3/1)."); return; }
+          const pv = editRow.querySelector("[data-e-price]").value;
+          try {
+            await patch(`/trips/places/${a.id}`, {
+              title, date,
+              detail: editRow.querySelector("[data-e-detail]").value.trim() || null,
+              place_link: editRow.querySelector("[data-e-link]").value.trim() || null,
+              price: pv ? Number(pv) : null });
+            editRow.outerHTML = placeRow({ ...a, title, date, detail: editRow.querySelector("[data-e-detail]").value.trim() || null,
+              place_link: editRow.querySelector("[data-e-link]").value.trim() || null, price: pv ? Number(pv) : null });
+            bindPlaceRows(container);
+          } catch (e) { alert("수정 실패: " + (e.message || e)); }
+        };
       };
     });
   };
@@ -568,19 +682,19 @@ async function viewTripDetail(tid) {
     const kind = b.dataset.placeAdd;
     const titleEl = v.querySelector(`[data-place-title="${kind}"]`);
     const title = titleEl.value.trim();
-    const date = parsePlaceDate(v.querySelector(`[data-place-date="${kind}"]`).value);
-    if (!title || !date) { alert("제목과 날짜를 입력하세요. 날짜는 예: 3/1"); return; }
+    const date = parsePlaceDate(v.querySelector(`[data-place-date="${kind}"]`).value);  // 날짜는 선택(없으면 null)
+    if (!title) { alert("제목을 입력하세요."); return; }
     try {
       const link = v.querySelector(`[data-place-link="${kind}"]`).value.trim() || null;
       const priceVal = v.querySelector(`[data-place-price="${kind}"]`).value;
       const price = priceVal ? Number(priceVal) : null;
-      const r = await post(`/trips/${tid}/places`, { kind, date, title, place_link: link, price });
+      const detail = (v.querySelector(`[data-place-detail="${kind}"]`)?.value || "").trim() || null;
+      const r = await post(`/trips/${tid}/places`, { kind, date, title, detail, place_link: link, price });
       const listEl = placeListEl(kind);
       const empty = listEl.querySelector(".muted"); if (empty && !listEl.querySelector(".tp-act")) empty.remove();
-      listEl.insertAdjacentHTML("beforeend", placeRow({ id: r.id || Date.now(), kind, date, title, detail: null, place_link: link, price }));
+      listEl.insertAdjacentHTML("beforeend", placeRow({ id: r.id || Date.now(), kind, date, title, detail, place_link: link, price }));
       bindPlaceRows(listEl); refreshPlaceCount(kind);
-      ["title", "link", "price"].forEach((k) => { const elx = v.querySelector(`[data-place-${k}="${kind}"]`); if (elx) elx.value = ""; });
-      const dateEl = v.querySelector(`[data-place-date="${kind}"]`); if (dateEl) dateEl.value = date;
+      ["title", "link", "price", "detail"].forEach((k) => { const elx = v.querySelector(`[data-place-${k}="${kind}"]`); if (elx) elx.value = ""; });
       titleEl.focus();
     } catch (e) { alert("추가 실패: " + (e.message || e)); }
   });
@@ -632,12 +746,19 @@ async function viewTripDetail(tid) {
   // 사진 — 클릭 확대 / 캡션 / 삭제 / 업로드
   $("#tpPhotoAdd").onclick = () => $("#tpPhotoIn").click();
   $("#tpPhotoIn").onchange = async (ev) => {
-    const files = ev.target.files;
-    if (!files || !files.length) return;
+    const files = Array.from(ev.target.files || []);
+    if (!files.length) return;
     const btn = $("#tpPhotoAdd");
     btn.disabled = true; btn.textContent = "업로드 중…";
-    try { await upload(`/trips/${tid}/photos`, files); } catch (e) { alert("업로드 실패: " + (e.message || e)); }
-    viewTrips();
+    try {
+      const r = await upload(`/trips/${tid}/photos`, files);
+      const grid = v.querySelector(".imggrid");
+      const empty = grid.querySelector(".muted"); if (empty) empty.remove();
+      for (const p of (r.photos || [])) grid.insertAdjacentHTML("beforeend", photoTile(p));
+      // 사진 개수 표기는 다음 상세 진입 시 갱신(스크롤 유지 우선)
+    } catch (e) { alert("업로드 실패: " + (e.message || e)); }
+    btn.disabled = false; btn.textContent = "+ 사진 업로드";
+    ev.target.value = "";
   };
   v.querySelectorAll(".tp-photo img").forEach((im) => im.onclick = () => lightbox(im.dataset.src));
   v.querySelectorAll("[data-pcap]").forEach((b) => b.onclick = async () => {
@@ -645,12 +766,13 @@ async function viewTripDetail(tid) {
     const c = prompt("사진 캡션", (p && p.caption) || "");
     if (c === null) return;
     try { await patch(`/trips/photos/${b.dataset.pcap}`, { caption: c }); } catch (e) { alert("저장 실패: " + (e.message || e)); return; }
-    viewTrips();
+    if (p) p.caption = c;
+    const tile = b.closest(".tp-photo"); if (tile) tile.outerHTML = photoTile(p);
   });
   v.querySelectorAll("[data-pdel]").forEach((b) => b.onclick = async () => {
     if (!confirm("이 사진을 삭제할까요? (파일도 함께 삭제돼요)")) return;
     try { await del(`/trips/photos/${b.dataset.pdel}`); } catch (e) { alert("삭제 실패: " + (e.message || e)); return; }
-    viewTrips();
+    const tile = b.closest(".tp-photo"); if (tile) tile.remove();
   });
 }
 

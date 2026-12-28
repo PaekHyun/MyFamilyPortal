@@ -420,6 +420,18 @@ CREATE TABLE IF NOT EXISTS trip_places (
 );
 CREATE INDEX IF NOT EXISTS idx_places_trip ON trip_places(trip_id);
 
+-- 직접 입력 경비(일정 price와 별개). 날짜는 선택(없으면 빈 문자열).
+CREATE TABLE IF NOT EXISTS trip_costs (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    trip_id    INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+    date       TEXT,
+    title      TEXT NOT NULL,
+    amount     INTEGER NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_costs_trip ON trip_costs(trip_id);
+
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER);
 """
 
@@ -465,7 +477,26 @@ def migrate() -> None:
     try:
         conn.executescript(_SCHEMA)
         # 기존 DB에 누락된 컬럼 보강(멱등)
+        _add_column_if_missing(conn, "trips", "memo", "TEXT")
         _add_column_if_missing(conn, "diary_kid_entries", "cover_media_id", "INTEGER")
+        # trip_places.date NOT NULL → nullable 재구축(맛집·숙소 날짜 선택 등록)
+        try:
+            _cols = {r[1]: r for r in conn.execute("PRAGMA table_info(trip_places)")}
+            if _cols.get("date") and _cols["date"][3] == 1:
+                conn.execute("ALTER TABLE trip_places RENAME TO trip_places_old")
+                conn.executescript(
+                    "CREATE TABLE trip_places ("
+                    " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                    " trip_id INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,"
+                    " kind TEXT NOT NULL CHECK (kind IN ('food','stay')),"
+                    " date TEXT, title TEXT NOT NULL, detail TEXT, place_link TEXT,"
+                    " price INTEGER, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT);"
+                    " CREATE INDEX idx_places_trip ON trip_places(trip_id);"
+                    " INSERT INTO trip_places SELECT * FROM trip_places_old;"
+                    " DROP TABLE trip_places_old;")
+                conn.commit()
+        except Exception:  # noqa: BLE001 — 재구축 실패 시 기존 테이블 유지
+            pass
         _add_column_if_missing(conn, "diary_kid_entries", "calendar_event_id", "TEXT")
         _add_column_if_missing(conn, "diary_kid_entries", "mirror_dirty", "INTEGER DEFAULT 0")
         _add_column_if_missing(conn, "diary_kid_media", "group_id", "TEXT")

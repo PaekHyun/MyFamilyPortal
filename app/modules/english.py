@@ -330,10 +330,10 @@ def _gen_level(page_id: int, level: int, step: str = "all", force: bool = False)
         voice = _tts_voice_name()
         if _tts_edge_sync(txt_en, str(utils.abs_path(meta["rel_path"])),
                           voice=voice, rate=_tts_rate_for(1.0)):
-            for sel in TTS_SPEEDS:
-                if sel == 1.0:
-                    continue
-                _tts_variant_sync(txt_en, str(utils.abs_path(_variant_rel(meta["rel_path"], sel))), voice, sel)
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=3) as ex:
+                list(ex.map(lambda sel: _tts_variant_sync(txt_en, str(utils.abs_path(_variant_rel(meta["rel_path"], sel))), voice, sel),
+                            [s for s in TTS_SPEEDS if s != 1.0]))
             old = cached["audio_path"] if cached is not None else None
             with db.tx() as c:
                 c.execute("UPDATE english_phrase_cache SET audio_path=? WHERE page_id=? AND level=?",
@@ -436,11 +436,11 @@ def _regen_tts(row, en: str) -> bool:
     ap = str(utils.abs_path(meta["rel_path"]))
     voice = _tts_voice_name()
     ok = _tts_edge_sync(en, ap, voice=voice, rate=_tts_rate_for(1.0))
-    for sel in TTS_SPEEDS:
-        if sel == 1.0:
-            continue
-        vrel = _variant_rel(meta["rel_path"], sel)
-        _tts_variant_sync(en, str(utils.abs_path(vrel)), voice, sel)   # 실패는 _tts_edge_sync가 로그
+    # 4속도 변형은 서로 독립(다른 파일) → 병렬 합성. 실패는 _tts_edge_sync가 로그.
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        list(ex.map(lambda sel: _tts_variant_sync(en, str(utils.abs_path(_variant_rel(meta["rel_path"], sel))), voice, sel),
+                    [s for s in TTS_SPEEDS if s != 1.0]))
     if ok:
         old = row["audio_path"] if "audio_path" in row.keys() else None
         with db.tx() as c:
@@ -511,17 +511,25 @@ def _process_page(pid: int, kind: str = "read", describe: bool = False, force: b
                 print(f"[ocr] 실패 page={pid}: {out['ocr_error']}")
         en = en or (row["ocr_text"] or "")
         ko = "" if force else (row["translation"] or "")
-        if not ko and en:
-            print(f"[proc] p{pid} 번역 중…")
-            ko = llm.translate_en_to_ko(en, prompt=settings.read_trans_prompt())
-        if force and not ko:
-            ko = row["translation"] or ""   # 번역 실패 시 기존 번역 유지(지우지 않음)
+        # 번역과 TTS는 둘 다 영어 텍스트(en)만 의존 → OCR 이후 병렬 실행.
+        # (OCR은 앞 단계에서 끝난 뒤에야 병렬이 가능 — OCR→번역/TTS 순서는 유지)
+        need_trans = bool(en) and not ko
+        need_tts = bool(en) and (force or not row["audio_path"])
+        if need_trans or need_tts:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=2) as ex:
+                f_trans = ex.submit(llm.translate_en_to_ko, en,
+                                    prompt=settings.read_trans_prompt()) if need_trans else None
+                f_tts = ex.submit(_regen_tts, row, en) if need_tts else None
+            if f_trans is not None:
+                ko = f_trans.result() or ""
+                if force and not ko:
+                    ko = row["translation"] or ""   # 번역 실패 시 기존 번역 유지(지우지 않음)
+            if f_tts is not None:
+                out["audio"] = f_tts.result()
         with db.tx() as c:
             c.execute("UPDATE english_pages SET ocr_text=?, text_en=?, translation=? WHERE id=?", (en, en, ko, pid))
         out.update({"ocr_text": en, "translation": ko})
-        if en and (force or not row["audio_path"]):
-            print(f"[proc] p{pid} TTS 합성 중…")
-            out["audio"] = _regen_tts(row, en)
         out["ok"] = bool(en)
         if not en:
             out["reason"] = "영어 텍스트 없음(이미지 업로드·OCR 확인)"

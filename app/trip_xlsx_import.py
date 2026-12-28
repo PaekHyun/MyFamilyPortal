@@ -278,6 +278,31 @@ def _extract_places(rows, year: int | None) -> list[dict]:
     return out
 
 
+def _extract_costs(rows, year: int | None) -> list[dict]:
+    """하단 구역 F·G·H열(경비) 파싱 → [{date(선택), title, amount}].
+
+    F열 날짜(없으면 None), G열 내용, H열 경비(원). 날짜 없는 경비도 등록한다.
+    """
+    hdr = _find_bottom_header(rows)
+    if hdr is None:
+        return []
+    out = []
+    for row in rows[hdr + 1:]:
+        if len(row) <= 6 or row[6] is None or row[7] is None:
+            continue
+        title = _clean(row[6])
+        try:
+            amount = int(str(row[7]).replace(",", "").replace("원", "").strip())
+        except Exception:  # noqa: BLE001
+            continue
+        if not title or amount <= 0:
+            continue
+        dt = _is_date(row[5], year) if len(row) > 5 else None
+        out.append({"date": dt.isoformat() if dt else None, "title": title[:80],
+                    "amount": amount, "sort_order": len(out)})
+    return out
+
+
 def _match_cities(text: str) -> list[str]:
     found = []
     for canon, base in _CITY_BASE_MAP:
@@ -357,6 +382,9 @@ def _register_trip(trip: dict, force: bool = False) -> tuple[str, int | None]:
                       "VALUES (?,?,?,?,?,?,?,?,?)",
                       (tid, pl["kind"], pl["date"], pl["title"], pl.get("detail"), pl.get("place_link"),
                        pl.get("price"), pl.get("sort_order", i), utils.now_iso()))
+        for i, co in enumerate(trip.get("costs") or []):
+            c.execute("INSERT INTO trip_costs(trip_id, date, title, amount, sort_order, created_at) VALUES (?,?,?,?,?,?)",
+                      (tid, co.get("date"), co["title"], co["amount"], co.get("sort_order", i), utils.now_iso()))
         for i, label in enumerate(trip.get("checklist") or []):
             c.execute("INSERT INTO trip_checklist(trip_id, label, done, sort_order, created_at) VALUES (?,?,?,?,?)",
                       (tid, label, 0, i, utils.now_iso()))
@@ -425,6 +453,7 @@ def parse_domestic(path: str | Path) -> list[dict]:
             "members": [], "notes": f"출처: {Path(path).name} · 시트 '{ws.title}'",
             "activities": acts, "weather": _extract_weather(rows, grid) if grid else {},
             "checklist": _extract_checklist(rows), "places": _extract_places(rows, year),
+            "costs": _extract_costs(rows, year),
         })
     wb.close()
     return trips
@@ -439,12 +468,20 @@ def parse_overseas(path: str | Path, title: str = "파리 여행") -> dict:
     year = int(m.group(1)) if m else _date.today().year
     # 『일정』시트(첫 시트) 그리드
     rows = [r for r in ws.iter_rows(values_only=True)]
+    meta = _parse_sheet_meta(ws.title)
     grid = _detect_grid(rows, year)
     acts = _extract_activities(rows, grid) if grid else []
+    # 날짜: 시트명 명시적 범위 → 그리드 → 활동 날짜 → 오늘 (예전 7월 1일 하드코딩 제거)
     start = end = None
-    if grid and grid["col_to_date"]:
+    if meta.get("explicit") and meta.get("start"):
+        start, end = meta["start"], (meta.get("end") or meta["start"])
+    elif grid and grid["col_to_date"]:
         ds = sorted(grid["col_to_date"].values())
         start, end = ds[0], ds[-1]
+    else:
+        ads = sorted(a["date"] for a in acts if a.get("date"))
+        if ads:
+            start, end = ads[0], ads[-1]
     checklist = []
     for ws2 in wb.worksheets[1:]:
         if "준비물" in ws2.title:
@@ -457,11 +494,11 @@ def parse_overseas(path: str | Path, title: str = "파리 여행") -> dict:
     wb.close()
     cities = ["파리"]
     return {
-        "title": title, "start": start or (_date(year, 7, 1) if year else None), "end": end,
+        "title": title, "start": start or _date.today(), "end": end or start or _date.today(),
         "trip_type": "overseas", "regions": "해외", "cities": cities,
         "members": [], "notes": f"출처: {path.name}", "activities": acts,
         "weather": _extract_weather(rows, grid) if grid else {}, "checklist": checklist,
-        "places": _extract_places(rows, year),
+        "places": _extract_places(rows, year), "costs": _extract_costs(rows, year),
     }
 
 

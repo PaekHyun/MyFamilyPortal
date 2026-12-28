@@ -417,3 +417,9 @@ WAV 업로드(2KB 미만 → 400 "녹음이 너무 짧아요")
 - 기존 구현: `../../../snap2read_v2/README.md`, `../../../snap2read_v2/server.py`
 - 설정 화면: [Module11-설정.md](Module11-설정.md) — LLM·STT·발음 엔진 항목
 - 모듈 8(단어장 연동): [Module8-노트.md](Module8-노트.md)
+
+## 17. 병렬 처리 (2026-12-28)
+
+- 따라읽기(`_process_page` all): OCR 완료 후 번역과 TTS를 `ThreadPoolExecutor(2)`로 병렬 실행(둘 다 영어 텍스트만 의존). OCR은 선행 단계라 병렬 불가.
+- TTS 4속도 변형(0.5/0.8/1.25×)은 서로 독립 파일이라 `ThreadPoolExecutor(3)`로 병렬 합성(`_regen_tts`, `_gen_level`).
+- 그림 보고 말하기: 단계 텍스트 생성(`describe_picture`)은 영어+한글 번역을 **한 번의 LLM 호출**로 반환하므로 별도 번역 단계가 없고, 텍스트화와 번역을 나누어 병렬로 할 수 없다. LLM 서버가 `np=1`이면 호출을 병렬로 보내도 서버가 직렬화하므로 이득이 없고, 병렬화 지점은 TTS 변형 합성뿐이다.

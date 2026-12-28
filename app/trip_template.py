@@ -89,12 +89,15 @@ def build_template_bytes() -> bytes:
     #   A열 = 준비물(항목) / B·C열 = 맛집(날짜 | 이름) / D·E열 = 숙소(날짜 | 이름)
     # 열 위치만으로 구분하므로 이름이 '맛집'·'숙소'여도 문제없다. 시간은 쓰지 않는다.
     base_row = 2 + len(_TIMES) + 1
-    for ci, label in ((1, "준비물"), (2, "날짜"), (3, "맛집"), (4, "날짜"), (5, "숙소")):
+    for ci, label in ((1, "준비물"), (2, "날짜"), (3, "맛집"), (4, "날짜"), (5, "숙소"), (6, "날짜"), (7, "경비 내용"), (8, "경비(원)")):
         hc = ws.cell(row=base_row, column=ci, value=label)
         hc.font = Font(bold=True); hc.fill = _HDR_FILL
         hc.alignment = Alignment(horizontal="center")
     ws.column_dimensions["D"].width = 12
     ws.column_dimensions["E"].width = 28
+    ws.column_dimensions["F"].width = 12
+    ws.column_dimensions["G"].width = 24
+    ws.column_dimensions["H"].width = 12
     for i, item in enumerate(["여권·신분증", "충전기", "여행자 보험 확인", "간식·물"], start=base_row + 1):
         ws.cell(row=i, column=1, value=item)
     ws.cell(row=base_row + 1, column=2, value="3월 1일")
@@ -103,6 +106,9 @@ def build_template_bytes() -> bytes:
     ws.cell(row=base_row + 2, column=3, value="성산 카페")
     ws.cell(row=base_row + 1, column=4, value="3월 1일")
     ws.cell(row=base_row + 1, column=5, value="제주 호텔\nhttps://naver.me/hotel\n1박 120,000원")
+    ws.cell(row=base_row + 1, column=6, value="3월 1일")
+    ws.cell(row=base_row + 1, column=7, value="렌터카 1일")
+    ws.cell(row=base_row + 1, column=8, value=45000)
     _usage_sheet(wb)
     buf = io.BytesIO()
     wb.save(buf)
