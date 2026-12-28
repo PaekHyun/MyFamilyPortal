@@ -61,5 +61,8 @@ if __name__ == "__main__":
     # Ctrl+C 로 종료할 때 SSE 등 열린 연결 때문에 'shutting down'에서 멈추지 않도록
     # 종료 유예를 0으로 둔다(keep-alive 연결도 즉시 정리).
     cfg = uvicorn.Config("app.main:app", host=config.HOST, port=config.PORT,
-                         reload=False, timeout_graceful_shutdown=0, **ssl_kwargs)
+                         reload=False, timeout_graceful_shutdown=0,
+                         # 기본 5초면 모바일이 잠시 쉬었다가 요청하면 브라우저가 죽은
+                         # keep-alive 소켓을 재사용해 'failed to fetch'가 난다 — 30초로 연장.
+                         keep_alive=30, **ssl_kwargs)
     uvicorn.Server(cfg).run()

@@ -206,9 +206,16 @@ async function openKid(id, draftDate) {
       try {
         await save();   // 첨부 전에 일기 생성/저장
       } catch (e) {
-        console.error("[kid] save failed before upload", e);
-        alert("일기 저장에 실패했어요: " + ((e && e.message) || e) + "\n네트워크 연결을 확인한 뒤 다시 시도하세요.");
-        return;
+        // 네트워크 끊김(TypeError) 1회 재시도 — 응답 유실로 빈 일기가 중복될 수 있지만
+        // 업로드 자체가 안 되는 것보다는 낫다(사용자가 지울 수 있음).
+        if (!(e instanceof TypeError)) { console.error("[kid] save failed before upload", e); alert("일기 저장에 실패했어요: " + ((e && e.message) || e) + "\n네트워크 연결을 확인한 뒤 다시 시도하세요."); return; }
+        await new Promise((r) => setTimeout(r, 1500));
+        try { await save(); }
+        catch (e2) {
+          console.error("[kid] save retry failed", e2);
+          alert("일기 저장에 실패했어요: " + ((e2 && e2.message) || e2) + "\n네트워크 연결을 확인한 뒤 다시 시도하세요.");
+          return;
+        }
       }
       // 한 번에 고른 파일 중 음성(audio/*)은 녹음과 동일 경로(/voice, role='voice'),
       // 사진·영상은 /images로 나눠 업로드 — 음성도 <audio> 재생기로 표시된다.
