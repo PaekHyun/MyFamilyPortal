@@ -22,11 +22,21 @@ const koDate = (s) => {
 const fmtRange = (t) => (!t.start_date ? "" : t.start_date === t.end_date ? koDate(t.start_date) : `${koDate(t.start_date)} ~ ${koDate(t.end_date)}`);
 const won = (n) => (n ? `${Number(n).toLocaleString("ko-KR")}원` : "");
 const placeRow = (a) => `<div class="tp-act" data-place='${esc(JSON.stringify(a))}'>
-  <div class="row" style="gap:8px">${a.date ? `<span class="muted">${esc(a.date)}</span>` : ""}<b>${esc(a.title)}</b>${a.price ? `<span class="tag">${won(a.price)}</span>` : ""}<button class="ghost" data-place-edit="${a.id}" title="수정" style="padding:1px 7px;margin-left:auto">✎</button><button class="ghost" data-place-del="${a.id}" style="padding:1px 7px;color:var(--warn)">✕</button></div>
-  ${(a.place_link || a.detail) ? `<div style="margin:2px 0 0 4px;font-size:13px">${a.place_link ? `<a href="${esc(a.place_link)}" target="_blank" rel="noopener">🗺 지도 링크</a>` : ""}${a.detail ? `<div class="muted" style="margin-top:2px;white-space:pre-wrap">${nl2br(a.detail)}</div>` : ""}</div>` : ""}</div>`;
+  <div style="display:grid;grid-template-columns:88px minmax(0,1fr) auto;gap:8px;align-items:start">
+    <span class="muted" style="padding-top:1px">${a.date ? esc(a.date) : "—"}</span>
+    <div style="min-width:0">
+      <div class="row" style="gap:8px"><b>${esc(a.title)}</b>${a.price ? `<span class="tag">${won(a.price)}</span>` : ""}</div>
+      ${(a.place_link || a.detail) ? `<div style="margin-top:2px;font-size:13px">${a.place_link ? `<a href="${esc(a.place_link)}" target="_blank" rel="noopener">🗺 지도 링크</a>` : ""}${a.detail ? `<div class="muted" style="margin-top:2px;white-space:pre-wrap">${nl2br(a.detail)}</div>` : ""}</div>` : ""}
+    </div>
+    <div class="row" style="gap:4px"><button class="ghost" data-place-edit="${a.id}" title="수정" style="padding:1px 7px">✎</button><button class="ghost" data-place-del="${a.id}" style="padding:1px 7px;color:var(--warn)">✕</button></div>
+  </div></div>`;
 
 const costRow = (c) => `<div class="tp-act" data-cost='${esc(JSON.stringify(c))}'>
-  <div class="row" style="gap:8px">${c.date ? `<span class="muted">${esc(c.date)}</span>` : ""}<b>${esc(c.title)}</b><span class="tag">${won(c.amount)}</span><button class="ghost" data-cost-edit="${c.id}" title="수정" style="padding:1px 7px;margin-left:auto">✎</button><button class="ghost" data-cost-del="${c.id}" style="padding:1px 7px;color:var(--warn)">✕</button></div></div>`;
+  <div style="display:grid;grid-template-columns:88px minmax(0,1fr) auto;gap:8px;align-items:start">
+    <span class="muted" style="padding-top:1px">${c.date ? esc(c.date) : "—"}</span>
+    <div class="row" style="gap:8px"><b>${esc(c.title)}</b><span class="tag">${won(c.amount)}</span></div>
+    <div class="row" style="gap:4px"><button class="ghost" data-cost-edit="${c.id}" title="수정" style="padding:1px 7px">✎</button><button class="ghost" data-cost-del="${c.id}" style="padding:1px 7px;color:var(--warn)">✕</button></div>
+  </div></div>`;
 
 const costBars = (byCat) => {
   const rows = Object.entries(byCat || {}).sort((a, b) => b[1] - a[1]);
