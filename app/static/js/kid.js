@@ -203,7 +203,13 @@ async function openKid(id, draftDate) {
       const statusEl = dlg.querySelector("#kidUploadStatus");
       const setStatus = (s) => { if (statusEl) statusEl.textContent = s; };
       setStatus("📤 저장 중…");
-      await save();   // 첨부 전에 일기 생성/저장
+      try {
+        await save();   // 첨부 전에 일기 생성/저장
+      } catch (e) {
+        console.error("[kid] save failed before upload", e);
+        alert("일기 저장에 실패했어요: " + ((e && e.message) || e) + "\n네트워크 연결을 확인한 뒤 다시 시도하세요.");
+        return;
+      }
       // 한 번에 고른 파일 중 음성(audio/*)은 녹음과 동일 경로(/voice, role='voice'),
       // 사진·영상은 /images로 나눠 업로드 — 음성도 <audio> 재생기로 표시된다.
       const isAudio = (f) => (f.type || "").startsWith("audio/") || /\.(webm|ogg|opus|m4a|aac|flac|mp3|wav)$/i.test(f.name || "");
@@ -238,7 +244,11 @@ async function openKid(id, draftDate) {
       for (const f of audios) await uploadVoice(`/diary-kid/entries/${id}/voice`, f, f.name);
       dlg.remove(); viewKid(); openKid(id);
     } catch (e) {
-      alert("파일 업로드에 실패했어요: " + ((e && e.message) || e) + "\n잠시 후 다시 시도하세요. (대형 파일은 업로드가 느릴 수 있어요)");
+      console.error("[kid] upload failed", e);
+      const hint = e instanceof TypeError
+        ? "네트워크 연결이 끊긴 것으로 보입니다. (Tailscale 경로·Wi-Fi 확인, 서버 재시작 후 다시 시도)"
+        : "서버 응답 오류입니다.";
+      alert("파일 업로드에 실패했어요: " + ((e && e.message) || e) + `\n${hint}`);
     }
   };
   // 사진 삭제: 즉시 삭제하지 않고 '삭제 예정' 토글 → 저장 시 반영. 대표그림 선택도 로컬 기록.

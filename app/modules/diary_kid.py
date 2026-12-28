@@ -536,6 +536,7 @@ def _get_upload(upload_id: str) -> dict:
 def upload_init(eid: int, payload: dict):
     if not db.query_one("SELECT id FROM diary_kid_entries WHERE id=? AND deleted_at IS NULL", (eid,)):
         raise HTTPException(404, "entry not found")
+    print(f"[diary-kid] upload/init eid={eid} file={payload.get('filename')!r} size={payload.get('size')}", flush=True)
     # 만료 정리(1시간 지난 미완성 업로드)
     now = time.time()
     for k in [k for k, v in _UPLOADS.items() if now - v["created"] > 3600]:
@@ -565,6 +566,7 @@ async def upload_chunk(eid: int, request: Request, upload_id: str, offset: int):
         raise HTTPException(400, "empty chunk")
     with open(part, "ab") as out:
         out.write(body)
+    print(f"[diary-kid] upload/chunk {upload_id} offset={offset} +{len(body)}B -> {received + len(body)}B", flush=True)
     return {"upload_id": upload_id, "received": received + len(body)}
 
 
@@ -592,6 +594,7 @@ async def upload_complete(eid: int, payload: dict):
                   (eid, "original", meta["rel_path"], meta["mime"], meta["bytes"], gid, utils.now_iso()))
     extras, crop_ok = await _process_photo(eid, meta, fname, gid, bool(payload.get("crop", True)))
     crop_status = _after_photo(eid, bool(payload.get("crop", True)), crop_ok)
+    print(f"[diary-kid] upload/complete eid={eid} file={fname!r} bytes={meta['bytes']} crop={crop_status}", flush=True)
     _UPLOADS.pop(uid, None)
     return {"entry_id": eid, "crop_status": crop_status,
             "media": [{"role": "original", "rel_path": meta["rel_path"]}] + extras}
