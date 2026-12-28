@@ -457,16 +457,21 @@ async def upload_images(eid: int, files: list[UploadFile] = File(...), crop: boo
                           (eid, "video", meta["rel_path"], ctype or meta["mime"], meta["bytes"], utils.now_iso()))
             saved.append({"role": "video", "rel_path": meta["rel_path"]})
             continue
-        data = await uf.read()
+        # 사진: 청크 스트리밍 저장(대용량 휴대폰 사진도 RAM에 통째로 올리지 않음 — 영상과 동일)
         gid = uuid.uuid4().hex[:12]     # 같은 업로드(원본+크롭+썸네일) 묶음 키
-        meta = utils.save_upload("diary-kid", uf.filename or "img.jpg", data, str(eid))
+        meta = await utils.save_upload_stream("diary-kid", uf.filename or "img.jpg", uf, str(eid), mime=ctype or None)
         with db.tx() as c:
             c.execute("INSERT INTO diary_kid_media(entry_id, role, rel_path, mime, bytes, group_id, created_at) "
                       "VALUES (?,?,?,?,?,?,?)",
                       (eid, "original", meta["rel_path"], meta["mime"], meta["bytes"], gid, utils.now_iso()))
         saved.append({"role": "original", "rel_path": meta["rel_path"]})
+        # 크롭/썸네일은 저장된 파일에서 처리 — 처리 실패가 업로드 전체를 깨뜨리지 않게 한다.
+        try:
+            data = utils.abs_path(meta["rel_path"]).read_bytes()
+        except OSError:
+            data = b""
         # 크롭은 사용자가 요청(crop=true)할 때만 시도
-        cropped = _try_crop(data) if crop else None
+        cropped = _try_crop(data) if (crop and data) else None
         if cropped:
             cm = utils.save_upload("diary-kid", f"cropped_{uf.filename or 'img.jpg'}", cropped, str(eid))
             with db.tx() as c:

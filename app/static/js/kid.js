@@ -172,10 +172,25 @@ async function openKid(id, draftDate) {
       const media = [...ev.target.files].filter((f) => !isAudio(f));
       const audios = [...ev.target.files].filter(isAudio);
       if (media.length) {
-        const fd = new FormData();
-        for (const f of media) fd.append("files", f);
+        // 파일 1개씩 업로드(여러 장을 한 요청으로 보내면 끊김 한 번에 전체가 실패함).
+        // 네트워크 끊김(TypeError: Failed to fetch)은 1회 재시도 후 실패한 파일만 알린다.
         const cropOn = dlg.querySelector("#kidCrop").checked ? "true" : "false";
-        await api(`/diary-kid/entries/${id}/images?crop=${cropOn}`, { method: "POST", body: fd });
+        const failed = [];
+        for (const f of media) {
+          let ok = false;
+          for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+            try {
+              const fd = new FormData(); fd.append("files", f);
+              await api(`/diary-kid/entries/${id}/images?crop=${cropOn}`, { method: "POST", body: fd });
+              ok = true;
+            } catch (e) {
+              if (e instanceof TypeError && attempt === 0) { await new Promise((r) => setTimeout(r, 1000)); continue; }
+              failed.push(f.name);
+              break;
+            }
+          }
+        }
+        if (failed.length) throw new Error(`업로드 실패한 파일: ${failed.join(", ")}`);
       }
       for (const f of audios) await uploadVoice(`/diary-kid/entries/${id}/voice`, f, f.name);
       dlg.remove(); viewKid(); openKid(id);
