@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import sys
@@ -470,8 +471,9 @@ async def upload_images(eid: int, files: list[UploadFile] = File(...), crop: boo
             data = utils.abs_path(meta["rel_path"]).read_bytes()
         except OSError:
             data = b""
-        # 크롭은 사용자가 요청(crop=true)할 때만 시도
-        cropped = _try_crop(data) if (crop and data) else None
+        # 크롭은 사용자가 요청(crop=true)할 때만 시도. cv2/PIL 처리는 동기·CPU 집약이라
+        # 이벤트 루프를 막지 않도록 스레드에서 실행한다(막히면 다음 업로드 요청이 함께 실패함).
+        cropped = await asyncio.to_thread(_try_crop, data) if (crop and data) else None
         if cropped:
             cm = utils.save_upload("diary-kid", f"cropped_{uf.filename or 'img.jpg'}", cropped, str(eid))
             with db.tx() as c:
@@ -480,8 +482,8 @@ async def upload_images(eid: int, files: list[UploadFile] = File(...), crop: boo
                           (eid, "cropped", cm["rel_path"], cm["mime"], cm["bytes"], gid, utils.now_iso()))
             saved.append({"role": "cropped", "rel_path": cm["rel_path"]})
             crop_ok = True
-        # 썸네일
-        thumb = utils.make_thumb(cropped or data)
+        # 썸네일(스레드 실행 — 이벤트 루프 차단 방지)
+        thumb = await asyncio.to_thread(utils.make_thumb, cropped or data) if data else None
         if thumb:
             tm = utils.save_upload("diary-kid", f"thumb_{uf.filename or 'img.jpg'}", thumb, str(eid))
             with db.tx() as c:

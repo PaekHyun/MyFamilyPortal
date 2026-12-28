@@ -163,28 +163,30 @@ async function openKid(id, draftDate) {
   };
   dlg.querySelector("#kidImgs").onchange = async (ev) => {
     if (!ev.target.files.length) return;
+    const files = [...ev.target.files];   // 핸들러 시작 시 값 스냅샷(재선택·재시도 안전)
+    ev.target.value = "";                  // 같은 파일 다시 고를 수 있게 즉시 리셋
     // 업로드 실패를 조용히 삼키지 않는다(2026-12-23) — 기존엔 예외가 화면에 안 뜨고 사진만 안 보였음.
     try {
       await save();   // 첨부 전에 일기 생성/저장
       // 한 번에 고른 파일 중 음성(audio/*)은 녹음과 동일 경로(/voice, role='voice'),
       // 사진·영상은 /images로 나눠 업로드 — 음성도 <audio> 재생기로 표시된다.
       const isAudio = (f) => (f.type || "").startsWith("audio/") || /\.(webm|ogg|opus|m4a|aac|flac|mp3|wav)$/i.test(f.name || "");
-      const media = [...ev.target.files].filter((f) => !isAudio(f));
-      const audios = [...ev.target.files].filter(isAudio);
+      const media = files.filter((f) => !isAudio(f));
+      const audios = files.filter(isAudio);
       if (media.length) {
         // 파일 1개씩 업로드(여러 장을 한 요청으로 보내면 끊김 한 번에 전체가 실패함).
-        // 네트워크 끊김(TypeError: Failed to fetch)은 1회 재시도 후 실패한 파일만 알린다.
+        // 네트워크 끊김(TypeError: Failed to fetch)은 최대 2회 재시도(1초→2초 백오프) 후 실패한 파일만 알린다.
         const cropOn = dlg.querySelector("#kidCrop").checked ? "true" : "false";
         const failed = [];
         for (const f of media) {
           let ok = false;
-          for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+          for (let attempt = 0; attempt < 3 && !ok; attempt++) {
             try {
               const fd = new FormData(); fd.append("files", f);
               await api(`/diary-kid/entries/${id}/images?crop=${cropOn}`, { method: "POST", body: fd });
               ok = true;
             } catch (e) {
-              if (e instanceof TypeError && attempt === 0) { await new Promise((r) => setTimeout(r, 1000)); continue; }
+              if (e instanceof TypeError && attempt < 2) { await new Promise((r) => setTimeout(r, 1000 * (attempt + 1))); continue; }
               failed.push(f.name);
               break;
             }
@@ -195,7 +197,6 @@ async function openKid(id, draftDate) {
       for (const f of audios) await uploadVoice(`/diary-kid/entries/${id}/voice`, f, f.name);
       dlg.remove(); viewKid(); openKid(id);
     } catch (e) {
-      ev.target.value = "";   // 같은 파일 재선택 가능하게 리셋
       alert("파일 업로드에 실패했어요: " + ((e && e.message) || e) + "\n잠시 후 다시 시도하세요. (대형 파일은 업로드가 느릴 수 있어요)");
     }
   };
