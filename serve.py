@@ -64,5 +64,5 @@ if __name__ == "__main__":
                          reload=False, timeout_graceful_shutdown=0,
                          # 기본 5초면 모바일이 잠시 쉬었다가 요청하면 브라우저가 죽은
                          # keep-alive 소켓을 재사용해 'failed to fetch'가 난다 — 30초로 연장.
-                         keep_alive=30, **ssl_kwargs)
+                         timeout_keep_alive=30, **ssl_kwargs)
     uvicorn.Server(cfg).run()
