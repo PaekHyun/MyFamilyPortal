@@ -440,7 +440,12 @@ def connect() -> sqlite3.Connection:
     config.ensure_dirs()
     conn = sqlite3.connect(config.DB_PATH)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")     # roadmap §3: WAL(백업 일관성)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")     # roadmap §3: WAL(백업 일관성)
+    except sqlite3.OperationalError:
+        # 일시적 I/O 오류(체크포인트 경합 등)로 WAL 전환이 실패해도 연결은 이미
+        # 열려 있다 — 요청 전체를 죽이지 않고 기존 저널 모드로 계속 진행한다.
+        pass
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
 

@@ -5,6 +5,8 @@ import { api, post, $, esc, today, view } from "./core.js";
 const PALETTE = ["#a8d8ea", "#c3e8bd", "#f7c5a8", "#d5c6f0", "#f4b8c1",
   "#f0e2a8", "#bcd5f7", "#e6b8a2", "#b5eadd", "#f2b5d4"];
 const KIND_LABEL = { minutes: "분", books: "권", count: "개" };
+// 평가 있는 날짜는 막대를 진하게(팔레트 색 × 0.7) — 평가 유무를 색으로 구분
+const darken = (hex, f = 0.7) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * f).toString(16).padStart(2, "0")).join("");
 
 let _range = 30;        // 그래프 기간(일) — 7/30/90 선택
 let _offset = 0;        // 기간 단위 이동 — 0=최근(오늘 포함), 1=그 전 기간, 2=그 전 그 전…
@@ -49,8 +51,8 @@ function chartSvg(days) {
       if (it.units <= 0) return;
       const h = Math.max(plotH * it.units / niceMax, 0.6);
       yCur -= h;
-      const color = PALETTE[j % PALETTE.length];
-      const tip = `${d.date} · ${it.name} ${fmt(it.value)}${KIND_LABEL[it.kind] || ""} (기준의 ${fmt((it.ratio || 0) * 100)}%)`;
+      const color = d.has_eval ? darken(PALETTE[j % PALETTE.length]) : PALETTE[j % PALETTE.length];
+      const tip = `${d.date} · ${it.name} ${fmt(it.value)}${KIND_LABEL[it.kind] || ""} (기준의 ${fmt((it.ratio || 0) * 100)}%)${d.has_eval ? " · 📝 평가 있음" : ""}`;
       out += `<rect x="${x.toFixed(1)}" y="${yCur.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${color}" rx="1.5"><title>${esc(tip)}</title></rect>`;
     });
     if (i % step === 0 || i === n - 1) {
@@ -144,7 +146,7 @@ export async function viewProgress() {
           <button class="ghost pg-nav" id="pgNext" style="padding:3px 10px" title="다음 기간" ${_offset === 0 ? "disabled" : ""}>다음 ▶</button>
         </span>
       </div>
-      <div class="muted" style="margin:6px 0 8px;font-size:13px">${_offset === 0 ? "최근 " : `이전 ${_offset}기간 · `}${_range}일 (${winFrom} ~ ${winEnd}) · 기간 합계 <b>${fmt(sumT)}</b> · 일평균 <b>${fmt(avgT)}</b> (1.0 = 모든 과목 만근) — 막대에 마우스를 올리면 과목별 상세</div>
+      <div class="muted" style="margin:6px 0 8px;font-size:13px">${_offset === 0 ? "최근 " : `이전 ${_offset}기간 · `}${_range}일 (${winFrom} ~ ${winEnd}) · 기간 합계 <b>${fmt(sumT)}</b> · 일평균 <b>${fmt(avgT)}</b> (1.0 = 모든 과목 만근) — <b>진한 막대 = 📝 평가 있음</b>, 막대에 마우스를 올리면 과목별 상세</div>
       <div id="pgEval" style="margin:0 0 10px;padding:10px 13px;background:#f2f7f1;border:1px solid #d9e6d5;border-radius:12px;font-size:16px;line-height:1.6">${evalHtml}</div>
       ${anyData ? chartSvg(cdays) : `<div class="muted" style="padding:30px 0;text-align:center">아직 기록이 없어요 — 위에서 오늘 공부를 입력해 보세요! 🌱</div>`}
       <div class="row" style="flex-wrap:wrap;gap:10px;margin-top:8px">

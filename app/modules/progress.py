@@ -180,6 +180,8 @@ def daily(from_: str | None = Query(None, alias="from"), to: str | None = None):
                       "WHERE duration_sec IS NOT NULL AND substr(created_at,1,10) BETWEEN ? AND ? GROUP BY d",
                       (f_s, t_s)):
         auto_min[r["d"]] = float(r["m"] or 0)
+    eval_dates = {r["log_date"] for r in db.query(
+        "SELECT log_date FROM progress_evaluations WHERE log_date BETWEEN ? AND ?", (f_s, t_s))}
     days = []
     d = d_from
     while d <= d_to:
@@ -194,7 +196,7 @@ def daily(from_: str | None = Query(None, alias="from"), to: str | None = None):
             items.append({"subject_id": s["id"], "name": s["name"], "kind": s["kind"],
                           "value": val, "units": units, "ratio": ratio,
                           "baseline": s["baseline"], "auto": s["auto"]})
-        days.append({"date": ds, "total": round(total, 3), "items": items})
+        days.append({"date": ds, "total": round(total, 3), "items": items, "has_eval": ds in eval_dates})
         d += _dt.timedelta(days=1)
     return {"subjects": subjects, "days": days, "kinds": _KINDS, "subject_count": n_sub}
 
