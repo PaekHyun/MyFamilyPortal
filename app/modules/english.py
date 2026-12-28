@@ -904,8 +904,31 @@ def _sanitize_feedback(text: str) -> str:
     parts = [p.strip() for p in re.split(r"^\s*-{3,}\s*$", t, flags=re.MULTILINE) if p.strip()]
     if parts:
         t = parts[-1]
+    # 깨진 문자(�) 제거
+    t = t.replace("\ufffd", "")
+    # 앞부분에 붙은 지시사항 에코 괄호("(점수 없음이므로 ... 담는다.)") 제거
+    t = re.sub(r"^\s*\([^)]*\)\s*", "", t)
     # 한자 제거(한글·영어는 유지)
     t = re.sub(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]", "", t)
+    # 자기 수정·메타 발언("다시 써 볼게요", "죄송해요, 다시 정리해 줄게요", "(다시 ...)")이
+    # 섞인 문장은 제거 — 초안 반복 생성 시 첫 완성본을 남긴다.
+    meta = ("다시 써", "다시 정리", "다시 작성", "다시 고쳐", "죄송해요", "다시 써볼게요",
+            "(다시", "다시 쓸게요", "점수 자료가", "한 번 더 써", "이번에는 점수")
+    sentences = re.split(r"(?<=[.!?。])\s+", t)
+    kept = [s for s in sentences if not any(m in s for m in meta)]
+    # 초안 반복 생성 시 같은 문장이 여러 번 나오면 첫 등장만 남긴다(유사도 0.75+)
+    deduped = []
+    for s in kept:
+        if any(difflib.SequenceMatcher(None, s, k).ratio() > 0.75 for k in deduped):
+            continue
+        deduped.append(s)
+    if deduped:
+        t = " ".join(deduped)
+    # 마지막이 마침표·느낌표·물음표로 끝나지 않으면 미완성 꼬리 문장은 버린다
+    if t and t[-1] not in ".!?。":
+        cut = max(t.rfind("."), t.rfind("!"), t.rfind("?"), t.rfind("。"))
+        if cut > 0:
+            t = t[:cut + 1]
     # 한자 제거로 생긴 이중 공백·빈 줄 정리
     t = re.sub(r"[ \t]{2,}", " ", t)
     t = re.sub(r"\n{3,}", "\n\n", t).strip()
@@ -925,7 +948,7 @@ def _llm_feedback(mode: str, reference: str, recognized: str, scores: dict, bad_
             f"[아이가 말한 것(인식)] {recognized or '(인식 실패)'}\n"
             f"[점수] {sc} (출처: {'Azure 발음 평가' if source == 'azure' else '참조 점수(STT 비교)'})\n"
             f"[연습 단어] {bad}")
-    sys = settings.speak_feedback_prompt()
+    sys = settings.speak_feedback_prompt(mode)
     try:
         out = _sanitize_feedback((llm._call(sys, user, "read") or "").strip())
         if out:

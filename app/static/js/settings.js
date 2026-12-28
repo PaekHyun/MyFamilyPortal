@@ -252,10 +252,13 @@ export async function viewSettings() {
       <div class="row" style="margin-top:4px"><textarea id="setPicTransPrompt" class="grow" rows="3" placeholder="${esc(st.trans_prompt_default || "")}">${esc(st.pic_trans_prompt || "")}</textarea></div>
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
       <h3>영어 · 말하기 피드백 프롬프트 (녹음 채점)</h3>
-      <div class="muted">녹음 채점 결과로 <b>🤖 피드백</b>을 만드는 시스템 프롬프트입니다 — 발음 평가와 함께 <b>인식된 문장의 문법·표현 평가</b>(틀리면 고친 문장 제시)가 포함됩니다. 비우면 기본값이 적용됩니다.</div>
-      <div class="row" style="margin-top:8px"><span class="muted" style="width:130px">피드백 프롬프트</span>
-        <button class="ghost" id="setSpeakFbReset">🔄 기본값</button></div>
-      <div class="row" style="margin-top:4px"><textarea id="setSpeakFb" class="grow" rows="6" placeholder="${esc(st.speak_fb_prompt_default || "")}">${esc(st.speak_fb_prompt || "")}</textarea></div>
+      <div class="muted">녹음 채점 결과로 <b>🤖 피드백</b>을 만드는 시스템 프롬프트입니다. 모드별로 다릅니다 — <b>따라읽기</b>는 발음만, <b>그림 보고 말하기</b>는 발음 + 문법·표현 평가. 비우면 해당 모드 기본값이 적용됩니다.</div>
+      <div class="row" style="margin-top:8px"><span class="muted" style="width:130px">🎙 따라읽기(발음만)</span>
+        <button class="ghost" id="setSpeakFbReadReset">🔄 기본값</button></div>
+      <div class="row" style="margin-top:4px"><textarea id="setSpeakFbRead" class="grow" rows="6" placeholder="${esc(st.speak_fb_prompt_read_default || "")}">${esc(st.speak_fb_prompt_read || "")}</textarea></div>
+      <div class="row" style="margin-top:8px"><span class="muted" style="width:130px">🖼 그림 보고 말하기(발음+문법)</span>
+        <button class="ghost" id="setSpeakFbPictureReset">🔄 기본값</button></div>
+      <div class="row" style="margin-top:4px"><textarea id="setSpeakFbPicture" class="grow" rows="6" placeholder="${esc(st.speak_fb_prompt_picture_default || "")}">${esc(st.speak_fb_prompt_picture || "")}</textarea></div>
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
       <div class="muted">단어 사전(한↔영), 자료관리 OCR 후 <b>영→한 번역</b>, 그림 보고 말하기 <b>단계별 설명</b>에 사용합니다.</div>
       <div class="muted" style="margin-top:8px">용도를 골라 순위(1·2·3)별 LLM을 지정합니다. 1순위 실패 시 2→3순위로 자동 시도합니다. 용도별 엔진이 "없음"이면 아래 <b>공통</b>을 씁니다.<br><b>그림보고 말하기</b>는 그림을 직접 보내므로 <b>비전 모델</b>을 지정하세요(예: Groq <code>meta-llama/llama-4-maverick-17b-128e-instruct</code> / <code>…-scout-17b-16e-instruct</code>, Gemini, 자체 서버 VL). 비전 미지원이면 OCR 텍스트로 자동 폴백합니다.</div>
@@ -387,7 +390,8 @@ export async function viewSettings() {
     $("#setPicTransReset").onclick = () => { $("#setPicTransPrompt").value = trDef; };
     // 한자 방지 규칙·말하기 피드백 프롬프트 기본값 복원
     $("#setLangGuardReset").onclick = () => { $("#setLangGuard").value = st.lang_guard_default || ""; };
-    $("#setSpeakFbReset").onclick = () => { $("#setSpeakFb").value = st.speak_fb_prompt_default || ""; };
+    $("#setSpeakFbReadReset").onclick = () => { $("#setSpeakFbRead").value = st.speak_fb_prompt_read_default || ""; };
+    $("#setSpeakFbPictureReset").onclick = () => { $("#setSpeakFbPicture").value = st.speak_fb_prompt_picture_default || ""; };
     // ── 공통 [설정 저장] — 영어 탭의 모든 입력을 한 번에 저장 ──
     $("#setSave").onclick = async () => {
       const pl = {};
@@ -424,7 +428,8 @@ export async function viewSettings() {
       pl.llm_max_text_tokens = parseInt($("#setLlmMaxText").value, 10) || 1024;
       pl.llm_max_vision_tokens = parseInt($("#setLlmMaxVision").value, 10) || 512;
       pl.llm_lang_guard = $("#setLangGuard").value;
-      pl.speak_fb_prompt = $("#setSpeakFb").value;
+      pl.speak_fb_prompt_read = $("#setSpeakFbRead").value;
+      pl.speak_fb_prompt_picture = $("#setSpeakFbPicture").value;
       // LLM(현재 용도 탭의 1·2·3순위)
       const post = llmScope === "common" ? "" : "_" + llmScope;
       for (const n of [1, 2, 3]) {

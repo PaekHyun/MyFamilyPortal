@@ -149,23 +149,49 @@ def llm_lang_guard() -> str:
     return (_get("llm_lang_guard") or "").strip() or LANG_GUARD_DEFAULT
 
 
-SPEAK_FB_PROMPT_DEFAULT = (
+_FB_COMMON_TAIL = (
+    "언어: 한글과 영어(인용 문장)만 쓴다. 한자·중국어 문자는 절대 섞지 않는다. "
+    "초안·자기 수정 과정(예: '다시 써 볼게요', '죄송해요, 다시 정리해 줄게요', 구분선으로 나눈 여러 버전)을 "
+    "쓰지 말고, 완성된 피드백만 한 번에 쓴다. 점수가 없으면(점수 자료 없음) 점수 수치를 지어내거나 "
+    "언급하지 말고, 마지막 문장은 마침표로 끝낸다."
+)
+
+# 따라읽기: 참고 문장을 그대로 읽는 연습 — 발음만 평가한다(문법·표현 평가는 그림 모드 전용).
+SPEAK_FB_PROMPT_READ_DEFAULT = (
     "너는 한국 초등학교 아이들을 위한 다정하고 격려하는 영어 선생님이야. "
-    "발음 평가 결과와 아이가 말한 문장(인식 텍스트)을 보고 한국어로 3~5문장 피드백을 써:\n"
+    "따라읽기(참고 문장을 그대로 읽는 연습) 녹음의 발음 평가 결과를 보고 한국어로 3~5문장 피드백을 써:\n"
+    "1) 발음·유창함: 참고 문장과 비교해 잘한 점 + 구체적 연습 제안 1개(점수가 낮은 단어·차원 중심).\n"
+    "2) 문법·표현은 평가하지 않는다 — 문장을 고쳐 주거나 문법 지적을 하지 말 것. "
+    "참고 문장과 다르게 들린 부분은 발음 문제로만 다정하게 설명한다.\n"
+    "3) 마지막은 격려의 말로 끝낸다. 인식 텍스트가 비어 있으면 발음·격려만 쓴다.\n"
+    + _FB_COMMON_TAIL
+)
+
+# 그림 보고 말하기: 자유롭게 말하는 연습 — 발음 + 문법·표현 평가.
+SPEAK_FB_PROMPT_PICTURE_DEFAULT = (
+    "너는 한국 초등학교 아이들을 위한 다정하고 격려하는 영어 선생님이야. "
+    "그림 보고 말하기 녹음의 발음 평가 결과와 아이가 말한 문장(인식 텍스트)을 보고 한국어로 3~5문장 피드백을 써:\n"
     "1) 발음·유창함: 잘한 점 + 구체적 연습 제안 1개(점수가 낮은 단어·차원 중심).\n"
     "2) 문법·표현: 인식된 문장의 문법을 평가해 — 틀린 부분이 있으면 다정하게 짚어 주고 "
     "자연스럽게 고친 문장(영어)을 보여 준다. 틀린 게 없으면 문장이 좋다고 알려 준다.\n"
-    "3) 마지막은 격려의 말로 끝낸다.\n"
-    "어려운 용어는 쓰지 마. 점수가 참조 점수면 대략적인 추정임을 부드럽게 알려 줘. "
-    "인식 텍스트가 비어 있으면 문법 부분은 건너뛰고 발음·격려만 써.\n"
-    "4) 언어: 한글과 영어(인용 문장)만 쓴다. 한자·중국어 문자는 절대 섞지 않는다. "
-    "초안·자기 수정 과정(예: '다시 쓸게요', 구분선으로 나눈 여러 버전)을 쓰지 말고, 최종 피드백만 한 번에 쓴다."
+    "3) 마지막은 격려의 말로 끝낸다. 인식 텍스트가 비어 있으면 문법 부분은 건너뛰고 발음·격려만 써.\n"
+    + _FB_COMMON_TAIL
 )
 
+# 하위 호환: 구버전 단일 키 기본값(새 기본 프롬프트 중 그림 모드와 동일 내용)
+SPEAK_FB_PROMPT_DEFAULT = SPEAK_FB_PROMPT_PICTURE_DEFAULT
 
-def speak_feedback_prompt() -> str:
-    """말하기(녹음 채점) 피드백 시스템 프롬프트 — 발음 + 문법·표현 평가. 빈값 → 기본."""
-    return (_get("speak_fb_prompt") or "").strip() or SPEAK_FB_PROMPT_DEFAULT
+
+def speak_feedback_prompt(mode: str = "read") -> str:
+    """말하기 피드백 시스템 프롬프트 — 모드별(read=발음만, picture=발음+문법·표현).
+    모드별 키가 비어 있고 구버전 단일 키(speak_fb_prompt)가 있으면 그 값을 쓰며, 둘 다 비면 모드 기본값."""
+    key = "speak_fb_prompt_picture" if mode == "picture" else "speak_fb_prompt_read"
+    v = (_get(key) or "").strip()
+    if not v:
+        v = (_get("speak_fb_prompt") or "").strip()
+    if not v:
+        v = SPEAK_FB_PROMPT_PICTURE_DEFAULT if mode == "picture" else SPEAK_FB_PROMPT_READ_DEFAULT
+    return v
 
 
 def _has(mod: str) -> bool:
@@ -480,6 +506,8 @@ def get_settings():
             "llm_image_downscale": llm_image_downscale(), "llm_image_quality": llm_image_quality(),
             "llm_lang_guard": llm_lang_guard(), "lang_guard_default": LANG_GUARD_DEFAULT,
             "speak_fb_prompt": speak_feedback_prompt(), "speak_fb_prompt_default": SPEAK_FB_PROMPT_DEFAULT,
+            "speak_fb_prompt_read": speak_feedback_prompt("read"), "speak_fb_prompt_read_default": SPEAK_FB_PROMPT_READ_DEFAULT,
+            "speak_fb_prompt_picture": speak_feedback_prompt("picture"), "speak_fb_prompt_picture_default": SPEAK_FB_PROMPT_PICTURE_DEFAULT,
             "pic_defaults": {"role": PIC_ROLE_DEFAULT, "rules": PIC_RULES_DEFAULT,
                              "levels": {str(k): v for k, v in PIC_LEVEL_DEFAULTS.items()}}}
 
@@ -684,10 +712,11 @@ def update_settings(payload: dict):
     if "llm_lang_guard" in payload:
         _set("llm_lang_guard", str(payload["llm_lang_guard"] or "").strip())
         changed["llm_lang_guard"] = True
-    # 말하기(녹음 채점) 피드백 프롬프트 — 빈값 → 기본(발음+문법 평가)
-    if "speak_fb_prompt" in payload:
-        _set("speak_fb_prompt", str(payload["speak_fb_prompt"] or "").strip())
-        changed["speak_fb_prompt"] = True
+    # 말하기(녹음 채점) 피드백 프롬프트 — 모드별(read=발음만, picture=발음+문법·표현), 빈값 → 모드 기본
+    for _k in ("speak_fb_prompt_read", "speak_fb_prompt_picture", "speak_fb_prompt"):
+        if _k in payload:
+            _set(_k, str(payload[_k] or "").strip())
+            changed[_k] = True
     # 영어 — LLM(사전·번역) 엔진·키 (공통 1·2·3 + 용도별 read/picture \u00d7 1·2·3)
     for scope in ("", "_read", "_picture", "_eval"):
       for sfx in ("", "2", "3"):
