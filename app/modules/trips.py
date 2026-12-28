@@ -285,11 +285,9 @@ def stats():
                 by_region[reg] = by_region.get(reg, 0) + 1
         total_cost += r["total_cost"] or 0
     top_cities = sorted(visits.items(), key=lambda kv: (-_visit_count(visits, kv[0]), kv[0]))[:10]
-    # 카테고리별 지출(일정 price 합계) + 여행별 일정 비용 합계
-    by_category: dict = {}
-    for r in db.query("SELECT category, COALESCE(SUM(price),0) AS s FROM trip_activities GROUP BY category"):
-        if r["s"]:
-            by_category[r["category"]] = r["s"]
+    # 카테고리별 지출 — 일정 price가 아니라 직접 입력 경비(trip_costs)만 집계한다
+    manual_total = db.query_one("SELECT COALESCE(SUM(amount),0) AS s FROM trip_costs")["s"] or 0
+    by_category = {"manual": manual_total} if manual_total else {}
     return {
         "total_trips": total, "domestic": domestic, "overseas": overseas,
         "total_city_visits": total_visits, "distinct_cities": len(visits),

@@ -3,7 +3,7 @@
 import { API, $, api, del, el, esc, lightbox, nl2br, patch, post, upload, view } from "./core.js";
 
 // 일정 카테고리 — 아이콘/라벨 (docs §6.2: 🍽식사 / 🏨숙소 / 🚗이동 / 🎡관람)
-const CATS = { sight: ["🎡", "관람"], food: ["🍽", "식사"], stay: ["🏨", "숙소"], transit: ["🚗", "이동"], etc: ["📌", "기타"] };
+const CATS = { sight: ["🎡", "관람"], food: ["🍽", "식사"], stay: ["🏨", "숙소"], transit: ["🚗", "이동"], etc: ["📌", "기타"], manual: ["✏️", "직접 입력"] };
 const catOf = (c) => CATS[c] || CATS.etc;
 
 // 화면 상태 — 필터(전체/국내/해외)·검색어·열린 여행(상세). 모듈 재진입 시 유지된다.
@@ -40,7 +40,7 @@ const costRow = (c) => `<div class="tp-act" data-cost='${esc(JSON.stringify(c))}
 
 const costBars = (byCat) => {
   const rows = Object.entries(byCat || {}).sort((a, b) => b[1] - a[1]);
-  if (!rows.length) return `<div class="muted">아직 가격 기록이 없어요 — 일정에 비용을 넣으면 여기에 집계돼요.</div>`;
+  if (!rows.length) return `<div class="muted">아직 직접 입력한 경비가 없어요 — 여행 상세의 경비에서 직접 입력하면 여기에 집계돼요.</div>`;
   const max = rows[0][1];
   return rows.map(([k, v]) => `<div style="display:flex;align-items:center;gap:8px;margin-top:5px"><span style="width:64px;flex:none">${catOf(k)[0]} ${esc(catOf(k)[1])}</span><span style="flex:1;min-width:0;background:var(--accent-soft,#fde8ee);border-radius:8px;height:16px;display:block"><span style="display:block;height:16px;border-radius:8px;background:var(--accent,#e8a2b4);width:${Math.max(3, Math.round(v / max * 100))}%"></span></span><span style="width:90px;flex:none;text-align:right">${won(v)}</span></div>`).join("");
 };
@@ -108,7 +108,7 @@ async function viewTripList() {
       <div id="tpMap" class="muted">지도 불러오는 중…</div>
     </div>
     <div class="card" style="margin-bottom:14px">
-      <h3 style="margin:0">💰 지출 요약 <span class="muted" style="font-weight:400">— 일정에 기록한 비용 기준</span></h3>
+      <h3 style="margin:0">💰 지출 요약 <span class="muted" style="font-weight:400">— 직접 입력한 경비 기준</span></h3>
       <div style="margin-top:8px">${costBars(st.by_category)}</div>
     </div>
     <div id="tpList" class="${_st.view === "timeline" ? "tp-timeline" : "grid"}"></div>`;
