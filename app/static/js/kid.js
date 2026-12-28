@@ -124,6 +124,16 @@ async function uploadChunked(eid, file, crop, setStatus) {
   return post(`/diary-kid/entries/${eid}/upload/complete`, { upload_id, crop });
 }
 
+// 죽은 연결을 깨우고 새 연결을 확립(실패 시 최대 2회 재시도).
+async function warmConnection() {
+  let lastErr;
+  for (let i = 0; i < 3; i++) {
+    try { await fetch(`${API}/health`, { cache: "no-store" }); return; }
+    catch (e) { lastErr = e; await new Promise((r) => setTimeout(r, 1500)); }
+  }
+  throw lastErr || new Error("연결 확인 실패");
+}
+
 async function openKid(id, draftDate) {
   const isNew = !id;
   let e = { diary_date: draftDate || today(), title: "", note: "", media: [] };
@@ -202,6 +212,11 @@ async function openKid(id, draftDate) {
     try {
       const statusEl = dlg.querySelector("#kidUploadStatus");
       const setStatus = (s) => { if (statusEl) statusEl.textContent = s; };
+      // 파일 선택 시 폰이 잠시 백그라운드로 가며 연결이 끊길 수 있다. POST는 브라우저가
+      // 죽은 keep-alive 소켓으로 재시도하지 않으므로( GET은 재시도함), 먼저 가벼운
+      // GET으로 새 연결을 확립한 뒤 저장한다.
+      setStatus("📤 연결 확인 중…");
+      await warmConnection();
       setStatus("📤 저장 중…");
       try {
         await save();   // 첨부 전에 일기 생성/저장
