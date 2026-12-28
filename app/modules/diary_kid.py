@@ -77,15 +77,31 @@ def _try_crop(data: bytes) -> bytes | None:
         with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tf:
             tf.write(data)
             tmp = tf.name
-        img = load_image(tmp)
+        try:
+            img = load_image(tmp)
+        finally:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
         if img is None:
             return None
-        quad = find_book_corners(img)
+        # 검출은 축소본에서(원본 6000px에서 AI 검출을 돌리면 RAM/CPU 폭증 → 서버 다운 위험).
+        # 검출된 귀퉁이는 원본 좌표로 되돌려 워프는 원본 해상도로 한다.
+        H, W = img.shape[:2]
+        scale = 1.0
+        if max(H, W) > 1600:
+            scale = 1600 / max(H, W)
+            small = cv2.resize(img, (round(W * scale), round(H * scale)), interpolation=cv2.INTER_AREA)
+        else:
+            small = img
+        quad = find_book_corners(small)
         if quad is None:
             return None
+        if scale != 1.0:
+            quad = quad / scale
         # 불량 탐지 거부(2026-12-17 보정): 책이 아닌 사진(그림·밝은 물체)에서 오탐하면
         # Tiny 왜곡 출력 → 모자이크로 보임. 귀퉁이 이미지 밖 / 검출 면적 < 20% / 출력 < 0.45배면 거부 → original_only.
-        H, W = img.shape[:2]
         qx, qy = quad[:, 0], quad[:, 1]
         if (qx.min() < -0.05 * W or qx.max() > 1.05 * W
                 or qy.min() < -0.05 * H or qy.max() > 1.05 * H):
@@ -473,24 +489,27 @@ async def upload_images(eid: int, files: list[UploadFile] = File(...), crop: boo
             data = b""
         # 크롭은 사용자가 요청(crop=true)할 때만 시도. cv2/PIL 처리는 동기·CPU 집약이라
         # 이벤트 루프를 막지 않도록 스레드에서 실행한다(막히면 다음 업로드 요청이 함께 실패함).
-        cropped = await asyncio.to_thread(_try_crop, data) if (crop and data) else None
-        if cropped:
-            cm = utils.save_upload("diary-kid", f"cropped_{uf.filename or 'img.jpg'}", cropped, str(eid))
-            with db.tx() as c:
-                c.execute("INSERT INTO diary_kid_media(entry_id, role, rel_path, mime, bytes, group_id, created_at) "
-                          "VALUES (?,?,?,?,?,?,?)",
-                          (eid, "cropped", cm["rel_path"], cm["mime"], cm["bytes"], gid, utils.now_iso()))
-            saved.append({"role": "cropped", "rel_path": cm["rel_path"]})
-            crop_ok = True
-        # 썸네일(스레드 실행 — 이벤트 루프 차단 방지)
-        thumb = await asyncio.to_thread(utils.make_thumb, cropped or data) if data else None
-        if thumb:
-            tm = utils.save_upload("diary-kid", f"thumb_{uf.filename or 'img.jpg'}", thumb, str(eid))
-            with db.tx() as c:
-                c.execute("INSERT INTO diary_kid_media(entry_id, role, rel_path, mime, bytes, group_id, created_at) "
-                          "VALUES (?,?,?,?,?,?,?)",
-                          (eid, "thumb", tm["rel_path"], "image/jpeg", tm["bytes"], gid, utils.now_iso()))
-            saved.append({"role": "thumb", "rel_path": tm["rel_path"]})
+        try:
+            cropped = await asyncio.to_thread(_try_crop, data) if (crop and data) else None
+            if cropped:
+                cm = utils.save_upload("diary-kid", f"cropped_{uf.filename or 'img.jpg'}", cropped, str(eid))
+                with db.tx() as c:
+                    c.execute("INSERT INTO diary_kid_media(entry_id, role, rel_path, mime, bytes, group_id, created_at) "
+                              "VALUES (?,?,?,?,?,?,?)",
+                              (eid, "cropped", cm["rel_path"], cm["mime"], cm["bytes"], gid, utils.now_iso()))
+                saved.append({"role": "cropped", "rel_path": cm["rel_path"]})
+                crop_ok = True
+            # 썸네일(스레드 실행 — 이벤트 루프 차단 방지)
+            thumb = await asyncio.to_thread(utils.make_thumb, cropped or data) if data else None
+            if thumb:
+                tm = utils.save_upload("diary-kid", f"thumb_{uf.filename or 'img.jpg'}", thumb, str(eid))
+                with db.tx() as c:
+                    c.execute("INSERT INTO diary_kid_media(entry_id, role, rel_path, mime, bytes, group_id, created_at) "
+                              "VALUES (?,?,?,?,?,?,?)",
+                              (eid, "thumb", tm["rel_path"], "image/jpeg", tm["bytes"], gid, utils.now_iso()))
+                saved.append({"role": "thumb", "rel_path": tm["rel_path"]})
+        except Exception as e:  # noqa: BLE001 — 원본은 이미 저장됨. 크롭/썸네일 실패만 기록하고 계속 진행
+            print(f"[diary-kid] crop/thumb failed eid={eid} file={fname!r}: {type(e).__name__}: {e}", flush=True)
     if not crop:
         crop_status = "skipped"      # 사용자가 크롭 안 함
     elif crop_ok:

@@ -117,6 +117,7 @@ async function openKid(id, draftDate) {
       <input type="file" accept="image/*,video/*,audio/*" multiple id="kidImgs" style="flex:1" />
       <label class="muted" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="kidCrop" style="width:auto" ${_cfg.kid_crop_default ? "checked" : ""}> 원근 보정</label>
     </div>
+    <div id="kidUploadStatus" class="muted" style="margin-top:6px;min-height:1.2em"></div>
     <textarea id="kidNote" placeholder="메모" style="margin-top:8px">${esc(e.note || "")}</textarea>
     <div class="row" style="margin-top:10px">
       <button class="ghost" id="kidRec">🎙 음성 녹음</button>
@@ -167,6 +168,9 @@ async function openKid(id, draftDate) {
     ev.target.value = "";                  // 같은 파일 다시 고를 수 있게 즉시 리셋
     // 업로드 실패를 조용히 삼키지 않는다(2026-12-23) — 기존엔 예외가 화면에 안 뜨고 사진만 안 보였음.
     try {
+      const statusEl = dlg.querySelector("#kidUploadStatus");
+      const setStatus = (s) => { if (statusEl) statusEl.textContent = s; };
+      setStatus("📤 저장 중…");
       await save();   // 첨부 전에 일기 생성/저장
       // 한 번에 고른 파일 중 음성(audio/*)은 녹음과 동일 경로(/voice, role='voice'),
       // 사진·영상은 /images로 나눠 업로드 — 음성도 <audio> 재생기로 표시된다.
@@ -181,6 +185,7 @@ async function openKid(id, draftDate) {
         for (const f of media) {
           let ok = false;
           for (let attempt = 0; attempt < 3 && !ok; attempt++) {
+            setStatus(`📤 업로드 중… ${f.name}${attempt ? ` (재시도 ${attempt})` : ""}`);
             try {
               const fd = new FormData(); fd.append("files", f);
               await api(`/diary-kid/entries/${id}/images?crop=${cropOn}`, { method: "POST", body: fd });
