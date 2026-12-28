@@ -7,6 +7,7 @@ const PALETTE = ["#a8d8ea", "#c3e8bd", "#f7c5a8", "#d5c6f0", "#f4b8c1",
 const KIND_LABEL = { minutes: "분", books: "권", count: "개" };
 
 let _range = 30;        // 그래프 기간(일) — 7/30/90 선택
+let _offset = 0;        // 기간 단위 이동 — 0=최근(오늘 포함), 1=그 전 기간, 2=그 전 그 전…
 let _date = today();    // 입력 카드 날짜(과거 날짜도 수정 가능)
 let _flash = "";        // 저장 후 메시지 — 리렌더 후에도 유지되도록 렌더에 실려 나감
 
@@ -64,13 +65,16 @@ function chartSvg(days) {
 export async function viewProgress() {
   const v = view();
   v.innerHTML = `<div class="card muted">불러오는 중…</div>`;
+  // 그래프 윈도우: _offset만큼 이전 기간으로 이동(0=오늘 포함 최근 기간)
+  const winEnd = shiftDate(today(), -(_offset * _range));
+  const winFrom = shiftDate(winEnd, -(_range - 1));
   let subJ, dayJ, evalJ, chartJ;
   try {
     [subJ, dayJ, evalJ, chartJ] = await Promise.all([
       api("/progress/subjects"),
       api(`/progress/daily?from=${_date}&to=${_date}`),
       api(`/progress/evaluation?date=${_date}`),
-      api(`/progress/daily?from=${shiftDate(today(), -(_range - 1))}&to=${today()}`),
+      api(`/progress/daily?from=${winFrom}&to=${winEnd}`),
     ]);
   } catch (e) {
     v.innerHTML = `<div class="card"><div class="muted">불러오기 실패: ${esc(e.message || String(e))}</div></div>`;
@@ -135,10 +139,12 @@ export async function viewProgress() {
       <div class="row" style="align-items:center">
         <h3 style="margin:0">📈 매일 성장</h3>
         <span style="margin-left:auto" class="row">
+          <button class="ghost pg-nav" id="pgPrev" style="padding:3px 10px" title="이전 기간">◀ 이전</button>
           ${[7, 30, 90].map((r) => `<button class="ghost pg-range ${r === _range ? "active" : ""}" data-range="${r}" style="padding:3px 10px">${r}일</button>`).join("")}
+          <button class="ghost pg-nav" id="pgNext" style="padding:3px 10px" title="다음 기간" ${_offset === 0 ? "disabled" : ""}>다음 ▶</button>
         </span>
       </div>
-      <div class="muted" style="margin:6px 0 8px;font-size:13px">기간 합계 <b>${fmt(sumT)}</b> · 일평균 <b>${fmt(avgT)}</b> (1.0 = 모든 과목 만근) — 막대에 마우스를 올리면 과목별 상세</div>
+      <div class="muted" style="margin:6px 0 8px;font-size:13px">${_offset === 0 ? "최근 " : `이전 ${_offset}기간 · `}${_range}일 (${winFrom} ~ ${winEnd}) · 기간 합계 <b>${fmt(sumT)}</b> · 일평균 <b>${fmt(avgT)}</b> (1.0 = 모든 과목 만근) — 막대에 마우스를 올리면 과목별 상세</div>
       <div id="pgEval" style="margin:0 0 10px;padding:10px 13px;background:#f2f7f1;border:1px solid #d9e6d5;border-radius:12px;font-size:16px;line-height:1.6">${evalHtml}</div>
       ${anyData ? chartSvg(cdays) : `<div class="muted" style="padding:30px 0;text-align:center">아직 기록이 없어요 — 위에서 오늘 공부를 입력해 보세요! 🌱</div>`}
       <div class="row" style="flex-wrap:wrap;gap:10px;margin-top:8px">
@@ -152,8 +158,10 @@ export async function viewProgress() {
   // ── 바인딩 ──
   $("#pgDate").onchange = () => { _date = $("#pgDate").value || today(); viewProgress(); };
   document.querySelectorAll(".pg-range").forEach((b) => {
-    b.onclick = () => { _range = Number(b.dataset.range); viewProgress(); };
+    b.onclick = () => { _range = Number(b.dataset.range); _offset = 0; viewProgress(); };
   });
+  $("#pgPrev").onclick = () => { _offset++; viewProgress(); };
+  $("#pgNext").onclick = () => { if (_offset > 0) { _offset--; viewProgress(); } };
   $("#pgSave").onclick = async () => {
     const msg = $("#pgMsg");
     msg.textContent = "저장 중…";
