@@ -422,8 +422,8 @@ async function viewTripDetail(tid) {
     </div>
     <div class="card" style="margin-bottom:14px">
       <div class="row" style="justify-content:space-between">
-        <h3 style="margin:0">💰 경비 <span class="muted" style="font-weight:400">— 일정에 기록한 비용</span></h3>
-        <span class="muted">${t.activity_cost_total ? `일정 합계 <b>${won(t.activity_cost_total)}</b>` : ""}${t.total_cost ? ` · 총 경비 ${won(t.total_cost)}` : ""}</span>
+        <h3 style="margin:0">💰 경비 <span class="muted" style="font-weight:400">— 직접 입력한 경비만 집계 (일정 요금은 경비로 치지 않음)</span></h3>
+        <span class="muted">${t.manual_cost_total ? `직접 입력 합계 <b>${won(t.manual_cost_total)}</b>` : ""}${t.total_cost ? ` · 총 경비 ${won(t.total_cost)}` : ""}</span>
       </div>
       <div style="margin-top:8px">${costBars(t.cost_by_category)}</div>
       <div style="margin-top:14px;border-top:1px dashed var(--border);padding-top:12px">

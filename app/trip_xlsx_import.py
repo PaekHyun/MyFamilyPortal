@@ -235,24 +235,35 @@ def _extract_weather(rows, grid) -> dict[str, str]:
 
 
 def _find_bottom_header(rows) -> int | None:
-    """하단 구역 헤더 행(A열 '준비물') 인덱스. 열 위치 기준 파싱의 기준점."""
+    """하단 구역 구간 헤더 행(A열 '준비물') 인덱스. 열 위치 기준 파싱의 기준점."""
     for ri, row in enumerate(rows):
         if row and _clean(row[0]).startswith("준비물"):
             return ri
     return None
 
 
+def _bottom_data_start(rows) -> int | None:
+    """하단 구역 데이터 첫 행. 2행 헤더(구간 제목 행 + 열 제목 행)면 +2, 구형 1행 헤더면 +1."""
+    hdr = _find_bottom_header(rows)
+    if hdr is None or hdr + 1 >= len(rows):
+        return hdr
+    sub = rows[hdr + 1]
+    cells = [_clean(v) for v in (sub or [])]
+    if (len(cells) > 1 and cells[1] in ("일정", "날짜")) or (len(cells) > 2 and cells[2] in ("맛집", "이름")):
+        return hdr + 2
+    return hdr + 1
+
+
 def _extract_checklist(rows) -> list[str]:
     """하단 구역 A열(준비물) 파싱 → 항목 리스트. 헤더 행 아래 A열 값이 있는 행을 수집한다."""
-    hdr = _find_bottom_header(rows)
-    if hdr is None:
+    start = _bottom_data_start(rows)
+    if start is None:
         return []
     out = []
-    for row in rows[hdr + 1:]:
+    for row in rows[start:]:
         first = _clean(row[0]) if row else ""
-        if not first:
-            break
-        out.append(first[:80])
+        if first and first not in ("준비물", "항목"):
+            out.append(first[:80])
     return out
 
 
@@ -262,18 +273,18 @@ def _extract_places(rows, year: int | None) -> list[dict]:
     헤더 행 아래: B·C열 = 맛집(날짜 | 이름), D·E열 = 숙소(날짜 | 이름).
     열 위치만으로 구분하므로 이름이 '맛집'·'숙소'여도 문제없다. 시간은 쓰지 않는다.
     """
-    hdr = _find_bottom_header(rows)
-    if hdr is None:
+    start = _bottom_data_start(rows)
+    if start is None:
         return []
     out = []
-    for row in rows[hdr + 1:]:
+    for row in rows[start:]:
         for kind, date_ci, name_ci in (("food", 1, 2), ("stay", 3, 4)):
-            if len(row) <= name_ci or row[date_ci] is None or row[name_ci] is None:
+            if len(row) <= name_ci or row[name_ci] is None:
                 continue
-            dt = _is_date(row[date_ci], year)
+            dt = _is_date(row[date_ci], year) if len(row) > date_ci else None
             title, detail, link, price = _title_detail(row[name_ci])
-            if dt and title:
-                out.append({"kind": kind, "date": dt.isoformat(), "title": title,
+            if title:
+                out.append({"kind": kind, "date": dt.isoformat() if dt else None, "title": title,
                             "detail": detail, "place_link": link, "price": price, "sort_order": len(out)})
     return out
 
@@ -283,11 +294,11 @@ def _extract_costs(rows, year: int | None) -> list[dict]:
 
     F열 날짜(없으면 None), G열 내용, H열 경비(원). 날짜 없는 경비도 등록한다.
     """
-    hdr = _find_bottom_header(rows)
-    if hdr is None:
+    start = _bottom_data_start(rows)
+    if start is None:
         return []
     out = []
-    for row in rows[hdr + 1:]:
+    for row in rows[start:]:
         if len(row) <= 6 or row[6] is None or row[7] is None:
             continue
         title = _clean(row[6])
@@ -301,6 +312,23 @@ def _extract_costs(rows, year: int | None) -> list[dict]:
         out.append({"date": dt.isoformat() if dt else None, "title": title[:80],
                     "amount": amount, "sort_order": len(out)})
     return out
+
+
+def _extract_memo(rows) -> str | None:
+    """하단 구역 I열(메모) 파싱 → 줄바꿈으로 합친 메모 문자열(없으면 None).
+
+    I열은 메모 전용이라 각 행의 값이 한 줄씩 누적된다(빈 행은 무시).
+    """
+    start = _bottom_data_start(rows)
+    if start is None:
+        return None
+    lines = []
+    for row in rows[start:]:
+        if len(row) > 8 and row[8] is not None:
+            v = _clean(row[8])
+            if v and v not in ("메모", "내용"):
+                lines.append(v)
+    return "\n".join(lines) if lines else None
 
 
 def _match_cities(text: str) -> list[str]:
@@ -367,12 +395,12 @@ def _register_trip(trip: dict, force: bool = False) -> tuple[str, int | None]:
     with db.tx() as c:
         cur = c.execute(
             "INSERT INTO trips(title, start_date, end_date, trip_type, regions, cities, transport, "
-            "lodging, total_cost, members, notes, source, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "lodging, total_cost, members, notes, memo, source, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (title, start.isoformat(), (trip.get("end") or start).isoformat(),
              trip.get("trip_type", "domestic"), trip.get("regions"),
              json.dumps(cities, ensure_ascii=False), trip.get("transport"),
              trip.get("lodging"), trip.get("total_cost"),
-             json.dumps(members, ensure_ascii=False), trip.get("notes"),
+             json.dumps(members, ensure_ascii=False), trip.get("notes"), trip.get("memo"),
              "xlsx", utils.now_iso()))
         tid = cur.lastrowid
         for d, w in (trip.get("weather") or {}).items():
@@ -453,7 +481,7 @@ def parse_domestic(path: str | Path) -> list[dict]:
             "members": [], "notes": f"출처: {Path(path).name} · 시트 '{ws.title}'",
             "activities": acts, "weather": _extract_weather(rows, grid) if grid else {},
             "checklist": _extract_checklist(rows), "places": _extract_places(rows, year),
-            "costs": _extract_costs(rows, year),
+            "costs": _extract_costs(rows, year), "memo": _extract_memo(rows),
         })
     wb.close()
     return trips
@@ -499,6 +527,7 @@ def parse_overseas(path: str | Path, title: str = "파리 여행") -> dict:
         "members": [], "notes": f"출처: {path.name}", "activities": acts,
         "weather": _extract_weather(rows, grid) if grid else {}, "checklist": checklist,
         "places": _extract_places(rows, year), "costs": _extract_costs(rows, year),
+        "memo": _extract_memo(rows),
     }
 
 

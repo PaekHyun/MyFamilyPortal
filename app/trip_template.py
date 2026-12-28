@@ -42,12 +42,14 @@ def _usage_sheet(wb) -> None:
         "   · 둘째 줄 이후 = 메모, 네이버/카카오 지도 링크(https://...), 요금(예: 5,000원) 등",
         "   · 카테고리는 내용에서 자동 추정해요(숙소>이동>식사>관람) — 나중에 여행 탭에서 수정 가능.",
         "",
-        "4) 준비물·맛집·숙소 — 일정표 맨 아래 헤더 행(예: 23행) 아래를 열별로 적어요(여행마다 다름):",
+        "4) 준비물·맛집·숙소·경비·메모 — 일정표 맨 아래 2행 헤더 아래를 열별로 적어요(여행마다 다름):",
+        "   · 1행(구간 제목): A열 준비물 / B~C열 맛집 / D~E열 숙소 / F~H열 경비 / I열 메모.",
+        "   · 2행(열 제목): 준비물(항목) / 맛집(일정=날짜 | 맛집=이름) / 숙소(일정 | 숙소) / 경비(일정 | 내용 | 가격) / 메모(내용).",
         "   · A열 = 준비물: 항목을 한 줄씩 → 그 여행의 체크리스트로 등록.",
-        "   · B·C열 = 맛집: B열 날짜(예: 3월 1일), C열 이름(첫 줄=이름, 둘째 줄=메모·지도 링크·요금).",
-        "   · D·E열 = 숙소: D열 날짜, E열 이름.",
+        "   · 맛집·숙소: 날짜(일정 열)는 선택이에요 — 비워도 등록돼요. 이름 첫 줄=이름, 둘째 줄=메모·지도 링크.",
+        "   · 경비: 일정(날짜 선택) | 내용 | 가격(원). 일정 셀에 쓴 요금은 경비로 치지 않아요 — 경비는 여기만 적어요.",
+        "   · 메모: I열에 자잘한 메모를 한 줄씩 쓰면 여행 메모장으로 저장돼요.",
         "   · 구분은 열 위치 기준이라 식당·숙소 이름이 '맛집'·'숙소'여도 괜찮아요. 시간은 쓰지 않아요.",
-        "   · 맛집·숙소는 일정 그리드에서 자동 분류하지 않고 이 구역에만 따로 적어요.",
         "",
         "5) 업로드 — 포털 여행 탭… 임포터 실행: python -m app.trip_xlsx_import <파일경로>",
         "   · 같은 시트를 다시 넣어도 중복 등록되지 않아요(멱등).",
@@ -85,30 +87,51 @@ def build_template_bytes() -> bytes:
     # 예시 활동 2개(형식 시연 — 업로드 전 지우라고 사용법에 안내)
     ws.cell(row=3, column=2, value="김포공항 출발\nKTX/비행기 예약 확인")     # 09:00 × 3월 1일
     ws.cell(row=4, column=3, value="성산일출봉\nhttps://naver.me/example\n성인 5,000원")  # 10:00 × 3월 2일
-    # 하단 구역 — 일정표 아래 빈 행 1개 뒤 헤더 행(예: 23행)에 열별로 구분한다.
-    #   A열 = 준비물(항목) / B·C열 = 맛집(날짜 | 이름) / D·E열 = 숙소(날짜 | 이름)
+    # 하단 구역 — 일정표 아래 빈 행 1개 뒤에 2행 헤더로 구간을 구분한다.
+    #   1행: A 준비물 / B~C 맛집(병합) / D~E 숙소(병합) / F~H 경비(병합) / I 메모
+    #   2행: A 항목 / B 일정 / C 맛집 / D 일정 / E 숙소 / F 일정 / G 내용 / H 가격 / I 내용
+    #   데이터는 3행째부터. 날짜(일정 열)는 맛집·숙소·경비 모두 선택이다.
     # 열 위치만으로 구분하므로 이름이 '맛집'·'숙소'여도 문제없다. 시간은 쓰지 않는다.
     base_row = 2 + len(_TIMES) + 1
-    for ci, label in ((1, "준비물"), (2, "날짜"), (3, "맛집"), (4, "날짜"), (5, "숙소"), (6, "날짜"), (7, "경비 내용"), (8, "경비(원)")):
-        hc = ws.cell(row=base_row, column=ci, value=label)
-        hc.font = Font(bold=True); hc.fill = _HDR_FILL
-        hc.alignment = Alignment(horizontal="center")
+    def _hdr(ci, label, merge_to=None):
+        c = ws.cell(row=base_row, column=ci, value=label)
+        c.font = Font(bold=True); c.fill = _HDR_FILL
+        c.alignment = Alignment(horizontal="center")
+        if merge_to and merge_to > ci:
+            ws.merge_cells(start_row=base_row, start_column=ci, end_row=base_row, end_column=merge_to)
+    _hdr(1, "준비물")
+    _hdr(2, "맛집", 3)
+    _hdr(4, "숙소", 5)
+    _hdr(6, "경비", 8)
+    _hdr(9, "메모")
+    for ci, label in ((1, "항목"), (2, "일정"), (3, "맛집"), (4, "일정"), (5, "숙소"),
+                      (6, "일정"), (7, "내용"), (8, "가격"), (9, "내용")):
+        c = ws.cell(row=base_row + 1, column=ci, value=label)
+        c.font = Font(bold=True); c.fill = _HDR_FILL
+        c.alignment = Alignment(horizontal="center")
+    ws.column_dimensions["B"].width = 12
+    ws.column_dimensions["C"].width = 28
     ws.column_dimensions["D"].width = 12
     ws.column_dimensions["E"].width = 28
     ws.column_dimensions["F"].width = 12
     ws.column_dimensions["G"].width = 24
     ws.column_dimensions["H"].width = 12
-    for i, item in enumerate(["여권·신분증", "충전기", "여행자 보험 확인", "간식·물"], start=base_row + 1):
+    ws.column_dimensions["I"].width = 40
+    data = base_row + 2
+    for i, item in enumerate(["여권·신분증", "충전기", "여행자 보험 확인", "간식·물"], start=data):
         ws.cell(row=i, column=1, value=item)
-    ws.cell(row=base_row + 1, column=2, value="3월 1일")
-    ws.cell(row=base_row + 1, column=3, value="흑돼지 식당\nhttps://naver.me/example\n1인 15,000원")
-    ws.cell(row=base_row + 2, column=2, value="3월 2일")
-    ws.cell(row=base_row + 2, column=3, value="성산 카페")
-    ws.cell(row=base_row + 1, column=4, value="3월 1일")
-    ws.cell(row=base_row + 1, column=5, value="제주 호텔\nhttps://naver.me/hotel\n1박 120,000원")
-    ws.cell(row=base_row + 1, column=6, value="3월 1일")
-    ws.cell(row=base_row + 1, column=7, value="렌터카 1일")
-    ws.cell(row=base_row + 1, column=8, value=45000)
+    ws.cell(row=data, column=2, value="3월 1일")
+    ws.cell(row=data, column=3, value="흑돼지 식당\nhttps://naver.me/example")
+    ws.cell(row=data + 1, column=3, value="날짜 없는 맛집")   # 날짜 비워도 등록됨
+    ws.cell(row=data + 2, column=2, value="3월 2일")
+    ws.cell(row=data + 2, column=3, value="성산 카페")
+    ws.cell(row=data, column=4, value="3월 1일")
+    ws.cell(row=data, column=5, value="제주 호텔\nhttps://naver.me/hotel")
+    ws.cell(row=data, column=6, value="3월 1일")
+    ws.cell(row=data, column=7, value="렌터카 1일")
+    ws.cell(row=data, column=8, value=45000)
+    ws.cell(row=data, column=9, value="공항 픽업은 08:30 도착 예정")
+    ws.cell(row=data + 1, column=9, value="숙소 체크인 15:00 이후")
     _usage_sheet(wb)
     buf = io.BytesIO()
     wb.save(buf)

@@ -472,18 +472,16 @@ def get_trip(tid: int):
     trip["restaurants"] = [p for p in _places if p["kind"] == "food"]
     trip["stays"] = [p for p in _places if p["kind"] == "stay"]
     # 경비(2): 카테고리별 price 합계 + 일정 합계
-    by_cat: dict = {}
-    for a in acts:
-        if a.get("price"):
-            by_cat[a["category"]] = by_cat.get(a["category"], 0) + a["price"]
-    trip["cost_by_category"] = by_cat
-    trip["activity_cost_total"] = sum(by_cat.values())
-    # 직접 입력 경비(7): 날짜·내용·금액 목록 + 'manual' 카테고리로 차트 합산
+    # 경비는 일정 price에서 파생하지 않는다(일정 셀의 요금은 일반 정보일 뿐).
+    # 경비 카테고리 차트는 직접 입력 경비(trip_costs)만으로 만든다.
     trip["costs"] = [dict(r) for r in db.query(
         "SELECT * FROM trip_costs WHERE trip_id=? ORDER BY date, sort_order, id", (tid,))]
     trip["manual_cost_total"] = sum(int(c.get("amount") or 0) for c in trip["costs"])
+    by_cat = {}
     if trip["manual_cost_total"]:
-        by_cat["manual"] = by_cat.get("manual", 0) + trip["manual_cost_total"]
+        by_cat["manual"] = trip["manual_cost_total"]
+    trip["cost_by_category"] = by_cat
+    trip["activity_cost_total"] = 0
     # 날씨(5): 날짜별 메모 맵
     trip["weather"] = {r["date"]: r["weather"] for r in
                        db.query("SELECT date, weather FROM trip_weather WHERE trip_id=?", (tid,)) if r["weather"]}
