@@ -520,10 +520,11 @@ def parse_overseas(path: str | Path, title: str = "파리 여행") -> dict:
                         break
             break
     wb.close()
-    cities = ["파리"]
+    # 제목·도시는 시트명에서(국내 parse_domestic과 동일) — 예: '2024. 5. 1 ~ 5.14 파리 여행'.
+    # 시트명이 정보가 없을 때만('Sheet1' 등) 기본값 '파리 여행'으로 폴백한다.
     return {
-        "title": title, "start": start or _date.today(), "end": end or start or _date.today(),
-        "trip_type": "overseas", "regions": "해외", "cities": cities,
+        "title": meta["title"] or title, "start": start or _date.today(), "end": end or start or _date.today(),
+        "trip_type": "overseas", "regions": "해외", "cities": meta["cities"] or ["파리"],
         "members": [], "notes": f"출처: {path.name}", "activities": acts,
         "weather": _extract_weather(rows, grid) if grid else {}, "checklist": checklist,
         "places": _extract_places(rows, year), "costs": _extract_costs(rows, year),
