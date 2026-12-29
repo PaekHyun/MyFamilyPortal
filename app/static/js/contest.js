@@ -46,7 +46,7 @@ export async function enContest() {
         <select id="ctlScript" ${mine.length ? "" : "disabled"}>${mine.map((s) => `<option value="${s.id}" ${s.id === CTL_SCRIPT ? "selected" : ""}>${esc(s.level || "수준 없음")} · ${esc((s.script_en || "").slice(0, 30))}…</option>`).join("") || '<option value="">대본이 없어요</option>'}</select>
       </div>
       ${script ? `<div style="margin-top:12px">
-        <div class="row" style="align-items:center;gap:6px"><button type="button" id="ctlMaskBtn" class="${CTL_MASK ? "active" : ""}" style="padding:2px 10px" aria-pressed="${CTL_MASK}">${CTL_MASK ? "☑" : "☐"} 대본 가리기(외운 상태로 연습)</button></div>
+        <div class="row" style="align-items:center;gap:6px"><button type="button" id="ctlMaskBtn" class="${CTL_MASK ? "active" : ""}" style="padding:2px 10px" aria-pressed="${CTL_MASK}"><span id="ctlMaskIco">${CTL_MASK ? "☑" : "☐"}</span> 대본 가리기(외운 상태로 연습)</button></div>
         <div id="ctlScriptText" style="margin-top:8px;font-size:20px;line-height:1.8;${CTL_MASK ? "filter:blur(7px);user-select:none" : ""}">${esc(script.script_en)}</div>
         ${script.script_ko ? `<div class="muted" style="margin-top:6px;line-height:1.7">${esc(script.script_ko)}</div>` : ""}
       </div>` : '<div class="muted" style="margin-top:10px">이 참여자의 대본이 없습니다 — 자료관리에서 만들어 주세요.</div>'}
@@ -79,7 +79,7 @@ export async function enContest() {
     CTL_MASK = !CTL_MASK;
     mk.classList.toggle("active", CTL_MASK);
     mk.setAttribute("aria-pressed", String(CTL_MASK));
-    mk.firstChild.textContent = (CTL_MASK ? "☑" : "☐") + " ";
+    mk.firstChild.textContent = CTL_MASK ? "☑" : "☐";
     const d = $("#ctlScriptText");
     if (d) { d.style.filter = CTL_MASK ? "blur(7px)" : ""; d.style.userSelect = CTL_MASK ? "none" : ""; }
   };
