@@ -39,8 +39,12 @@ export async function enContestManage() {
             ${s.script_ko ? `<div class="muted" style="margin-top:4px;line-height:1.6">${esc(s.script_ko)}</div>` : '<div class="muted" style="margin-top:4px">(한국어 번역 없음)</div>'}
           </div>`).join("") || '<div class="muted">대본이 없습니다.</div>'}
           <div style="border:1px dashed var(--line);border-radius:8px;padding:8px">
-            <div class="row"><input id="ctLvl_${k}" list="ctLevels" style="width:130px" placeholder="수준 (예: 초급 1)">
+            <div class="row"><select id="ctLvl_${k}" style="width:130px">
+                ${_levels().map((l) => `<option value="${l}">${l}</option>`).join("")}<option value="custom">✏ 직접 입력</option></select>
+              <input id="ctLvlCustom_${k}" style="width:130px;display:none" placeholder="수준 입력 (예: 3학년 수준)">
+              <button class="ghost" data-ctgen="${k}" style="padding:2px 8px">✨ 대본 제작</button>
               <span class="muted" id="ctMsg_${k}"></span></div>
+            <div class="muted" style="font-size:12px;margin-top:4px">수준을 고르고 <b>✨ 대본 제작</b>을 누르면 LLM이 매번 새 대본을 만들어 영어 칸에 넣어 줍니다. 마음에 들면 <b>${CT_EDIT ? "저장" : "대본 추가"}</b>를 눌러 저장하세요.</div>
             <textarea id="ctEn_${k}" rows="3" style="width:100%;margin-top:6px" placeholder="영어 대본"></textarea>
             <textarea id="ctKo_${k}" rows="2" style="width:100%;margin-top:6px" placeholder="한국어 번역(선택 — 🌐 번역 버튼으로 만들 수 있습니다)"></textarea>
             <button class="primary" data-ctadd="${k}" style="margin-top:6px">${CT_EDIT ? "저장" : "➕ 대본 추가"}</button>
@@ -61,9 +65,13 @@ export async function enContestManage() {
     await api(`/contest/topics/${x.dataset.ctdel}`, { method: "DELETE" }).catch(() => {});
     CT_TOPIC = null; enContestManage();
   });
+  const levelOf = (k) => {
+    const sel = $("#ctLvl_" + k);
+    return sel && sel.value === "custom" ? ($("#ctLvlCustom_" + k).value.trim() || "") : (sel?.value || "");
+  };
   body.querySelectorAll("[data-ctadd]").forEach((x) => x.onclick = async () => {
     const k = x.dataset.ctadd;
-    const payload = { participant: k, level: $("#ctLvl_" + k).value.trim(),
+    const payload = { participant: k, level: levelOf(k),
                       script_en: $("#ctEn_" + k).value.trim(), script_ko: $("#ctKo_" + k).value.trim() };
     if (!payload.script_en) return alert("영어 대본을 입력하세요");
     try {
@@ -71,6 +79,24 @@ export async function enContestManage() {
       else await post("/contest/scripts", { topic_id: CT_TOPIC, ...payload });
     } catch (e) { return alert(e.message || "대본 저장 실패"); }
     CT_EDIT = null; enContestManage();
+  });
+  // 수준 콤보: '직접 입력' 선택 시 텍스트 입력 표시
+  CT_PARTS.forEach(([k]) => {
+    const sel = $("#ctLvl_" + k); if (!sel) return;
+    sel.onchange = () => { $("#ctLvlCustom_" + k).style.display = sel.value === "custom" ? "" : "none"; };
+  });
+  // 대본 제작: LLM이 매번 새로 만들어 영어 칸에 채운다(저장은 사용자가)
+  body.querySelectorAll("[data-ctgen]").forEach((x) => x.onclick = async () => {
+    const k = x.dataset.ctgen;
+    const lvl = levelOf(k);
+    if (!lvl) return alert("수준을 입력하세요");
+    x.disabled = true; x.textContent = "제작 중…";
+    try {
+      const r = await post("/contest/scripts/generate", { topic_id: CT_TOPIC, participant: k, level: lvl });
+      $("#ctEn_" + k).value = r.script_en || "";
+      $("#ctMsg_" + k).textContent = "새 대본이 채워졌어요 — 마음에 안 들면 다시 제작하세요.";
+    } catch (e) { $("#ctMsg_" + k).textContent = "제작 실패: " + (e.message || e); }
+    x.disabled = false; x.textContent = "✨ 대본 제작";
   });
   body.querySelectorAll("[data-cttr]").forEach((x) => x.onclick = async () => {
     x.disabled = true; x.textContent = "번역 중…";
@@ -83,7 +109,10 @@ export async function enContestManage() {
     if (!s) return;
     CT_EDIT = s.id;
     const lvl = $("#ctLvl_" + s.participant), en = $("#ctEn_" + s.participant), ko = $("#ctKo_" + s.participant);
-    if (lvl) { lvl.value = s.level || ""; en.value = s.script_en || ""; ko.value = s.script_ko || ""; }
+    if (lvl) {
+      if (_levels().includes(s.level)) { lvl.value = s.level; $("#ctLvlCustom_" + s.participant).style.display = "none"; }
+      else { lvl.value = "custom"; $("#ctLvlCustom_" + s.participant).style.display = ""; $("#ctLvlCustom_" + s.participant).value = s.level || ""; }
+      en.value = s.script_en || ""; ko.value = s.script_ko || ""; }
     window.scrollTo(0, document.body.scrollHeight);
   });
   body.querySelectorAll("[data-ctdels]").forEach((x) => x.onclick = async () => {

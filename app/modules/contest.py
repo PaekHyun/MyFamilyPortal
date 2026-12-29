@@ -114,6 +114,42 @@ def create_script(payload: dict):
     return {"id": cur.lastrowid}
 
 
+# ── 대본 자동 제작(LLM — 매번 새로 만든다) ───────
+_LEVEL_GUIDE = {
+    "초급 1": "3~5문장, 아주 짧고 쉬운 단어와 단순한 문장 구조(현재형 위주)",
+    "초급 2": "4~6문장, 쉬운 일상 표현, 현재형·단순 과거 위주",
+    "초급 3": "6~8문장, 일상 표현, 과거·현재·미래 기본형 포함",
+    "중급 1": "8~10문장, 연결어(and, but, because, so) 사용, 과거·미래 표현",
+    "중급 2": "9~12문장, 관용 표현 1~2개, 접속사·관계 표현 포함",
+    "중급 3": "10~12문장, 자연스러운 말투, 감정·이유·계획을 구체적으로",
+    "고급 1": "12~15문장, 관용 표현·비유 포함, 다양한 시제와 문장 구조",
+    "고급 2": "13~17문장, 자연스럽고 풍부한 표현, 의견·이유를 논리적으로",
+    "고급 3": "15~20문장, 고급 어휘·관용 표현·문학적 표현, 설득력 있는 구성",
+}
+
+
+@router.post("/scripts/generate")
+def generate_script(payload: dict):
+    """주제·참여자·수준에 맞는 영어 대본을 LLM으로 새로 작성한다(저장하지 않음)."""
+    if not payload.get("topic_id") or not db.query_one("SELECT id FROM contest_topics WHERE id=?", (payload["topic_id"],)):
+        raise HTTPException(400, "주제를 먼저 선택하세요")
+    participant = _require_participant(payload.get("participant"))
+    level = str(payload.get("level") or "").strip()
+    topic = db.query_one("SELECT title FROM contest_topics WHERE id=?", (payload["topic_id"],))
+    guide = _LEVEL_GUIDE.get(level, "주제와 수준에 어울리는 자연스러운 영어 대본")
+    try:
+        out = (llm._call(
+            f"너는 말하기 대회 대본을 만드는 영어 선생님이야. 주제 '{topic['title']}'에 대해 "
+            f"'{PARTICIPANTS[participant]}'가 말할 영어 대본을 새로 써줘. 수준: {level} — {guide}. "
+            "대본만 출력하고 설명·따옴표·제목 없이 대본 본문만 쓴다.",
+            "대본을 만들어줘.", "contest") or "").strip()
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"대본 제작 실패: {type(e).__name__}: {str(e)[:120]}")
+    if not out:
+        raise HTTPException(502, "대본 결과가 비어 있어요")
+    return {"script_en": out}
+
+
 @router.patch("/scripts/{sid}")
 def update_script(sid: int, payload: dict):
     sets, params = [], []
