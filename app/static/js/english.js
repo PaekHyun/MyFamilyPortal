@@ -330,7 +330,7 @@ function paWordChips(words) {
         const ph = (w.phonemes || []).length
           ? ` <details style="display:inline"><summary style="display:inline;cursor:pointer;font-size:11px">🔍</summary><div style="margin-top:2px">${w.phonemes.map((pp) => `<span class="tag" style="font-size:11px;background:${(pp.accuracy ?? 100) >= 80 ? "#c8e6c9" : (pp.accuracy ?? 0) >= 60 ? "#ffe0a3" : "#f4b8b0"}">${esc(pp.phoneme)} ${pp.accuracy ?? "-"}</span>`).join(" ")}</div></details>`
           : "";
-        return `<span class="tag" style="background:${wordColor(w)}" title="${esc(w.error)}${w.accuracy != null ? " " + w.accuracy : ""}">${esc(w.word)}</span>${ph}`;
+        return `<span class="tag" style="background:${wordColor(w)}" title="${esc(w.error)}${w.accuracy != null ? " " + w.accuracy : ""}">${esc(w.word)}${w.accuracy != null ? ` <b>${w.accuracy}</b>` : ` <span style="font-size:11px">${esc(w.error)}</span>`}</span>${ph}`;
       }).join(" ")}</div>
       <div class="muted" style="font-size:12px;margin-top:2px">초록=좋음 · 노랑=어색함 · 빨강=오발음 · 🔍=음소별 점수</div>` : "";
 }
