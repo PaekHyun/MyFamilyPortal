@@ -93,7 +93,7 @@ async function enPages(st) {
   const renderTree = () => series.series.map((s) => {
     const bs = books.books.filter((b) => b.series_id === s.id).sort((x, y) => (x.name || "").localeCompare(y.name || ""));
     if (!bs.length) return "";
-    const open = ENPLAYERS[s.id] !== false;
+    const open = ENPLAYERS[s.id] === true;   // 기본 접힘 — 클릭한 시리즈만 펼침
     return `<div style="margin-top:4px"><button class="ghost" data-src="${s.id}" style="padding:2px 4px;text-align:left;overflow-wrap:anywhere">${open ? "▾" : "▸"} 📚 ${esc(s.name)}</button>` +
       (open ? bs.map((b) => {
         const bo = ENBOOKOPEN[b.id] === true;
