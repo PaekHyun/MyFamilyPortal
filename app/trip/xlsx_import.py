@@ -18,8 +18,8 @@ from pathlib import Path
 
 import openpyxl
 
-from . import db, utils
-from .modules.trips import _CITY_SEED
+from .. import db, utils
+from ..modules.trips import _CITY_SEED
 
 _URL_RE = re.compile(r"https?://\S+")
 

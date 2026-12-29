@@ -9,9 +9,9 @@ from __future__ import annotations
 import io
 import re
 
-from . import config, db, utils
-from .modules import settings as _settings
-from .modules.album import _register_fonts
+from .. import config, db, utils
+from ..modules import settings as _settings
+from ..modules.album import _register_fonts
 
 _CAT_LABEL = {"sight": "관람", "food": "식사", "stay": "숙소", "transit": "이동", "etc": "기타"}
 

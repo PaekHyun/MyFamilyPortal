@@ -338,7 +338,7 @@ def widget():
     return out
 
 
-# ── 방문 도시 지도 에셋(app/trip_map.py 생성 — SVG 지오메트리 + 핀 앵커) ──
+# ── 방문 도시 지도 에셋(app/trip/map.py 생성 — SVG 지오메트리 + 핀 앵커) ──
 _MAP_ASSETS = Path(__file__).resolve().parent.parent / "assets"
 
 
@@ -347,7 +347,7 @@ def map_svg():
     """방문 도시 지도 기본 SVG — feature별 <path data-unit="시·군명">(프론트엔드가 방문 횟수별 색칠)."""
     p = _MAP_ASSETS / "korea-municipalities.svg"
     if not p.exists():
-        raise HTTPException(404, "지도 SVG 미빌드 — 실행: python -m app.trip_map")
+        raise HTTPException(404, "지도 SVG 미빌드 — 실행: python -m app.trip.map")
     return Response(content=p.read_bytes(), media_type="image/svg+xml")
 
 
@@ -356,7 +356,7 @@ def world_svg():
     """세계 지도 SVG 에셋(국가 윤곽, trip_world.py 생성)."""
     p = _MAP_ASSETS / "world.svg"
     if not p.exists():
-        raise HTTPException(404, "세계 지도 에셋이 없습니다 — python -m app.trip_world 실행")
+        raise HTTPException(404, "세계 지도 에셋이 없습니다 — python -m app.trip.world 실행")
     return Response(content=p.read_bytes(), media_type="image/svg+xml")
 
 
@@ -365,19 +365,19 @@ def map_units():
     """지도 단위 핀 앵커 — {unit: {cx, cy}}(SVG 좌표)."""
     p = _MAP_ASSETS / "korea-map-units.json"
     if not p.exists():
-        raise HTTPException(404, "지도 단위 미빌드 — 실행: python -m app.trip_map")
+        raise HTTPException(404, "지도 단위 미빌드 — 실행: python -m app.trip.map")
     return Response(content=p.read_bytes(), media_type="application/json; charset=utf-8")
 
 
 @router.get("/template.xlsx")
 def template_xlsx():
-    """여행 일정 엑셀 템플릿 다운로드(단계6) — app/trip_template.py가 생성(임포터 형식 준수).
+    """여행 일정 엑셀 템플릿 다운로드(단계6) — app/trip/template.py가 생성(임포터 형식 준수).
 
     실패 사유를 화면에 드러낸다(2026-12-22): openpyxl 미설치(503)·생성 오류(500)는
     프론트가 배너로 표시 — 실패 이유가 화면에 보여야 원인을 바로 알 수 있다.
     """
     try:
-        from ..trip_template import build_template_bytes
+        from ..trip.template import build_template_bytes
     except ImportError as e:
         raise HTTPException(503, f"서버에 openpyxl이 설치되어 있지 않아요 — 'pip install openpyxl' 후 서버 재시작 ({type(e).__name__})")
     try:
@@ -390,14 +390,14 @@ def template_xlsx():
 
 @router.post("/import")
 async def import_xlsx(file: UploadFile = File(...), trip_type: str = "auto", force: bool = False):
-    """여행 일정 엑셀 파일 업로드 임포트(웹) — CLI(python -m app.trip_xlsx_import)와 동일 파서.
+    """여행 일정 엑셀 파일 업로드 임포트(웹) — CLI(python -m app.trip.xlsx_import)와 동일 파서.
 
     임시 파일로 저장 → import_file() → 삭제. trip_type: auto/domestic/overseas, force면 기존 xlsx 여행 재생성.
     """
     if not (file.filename or "").lower().endswith(".xlsx"):
         raise HTTPException(400, "xlsx 파일만 업로드할 수 있어요")
     try:
-        from ..trip_xlsx_import import import_file
+        from ..trip.xlsx_import import import_file
     except ImportError as e:
         raise HTTPException(503, f"서버에 openpyxl이 설치되어 있지 않아요 — 'pip install openpyxl' 후 서버 재시작 ({type(e).__name__})")
     import tempfile, os, shutil
@@ -885,7 +885,7 @@ def set_weather(tid: int, payload: dict):
 @router.post("/{tid}/export")
 def export_trip_pdf(tid: int):
     """여행 PDF 내보내기(11) — 일정+사진. album_exports에 modules='trips'로 이력 등록."""
-    from .. import trip_pdf
+    from ..trip import pdf as trip_pdf
     try:
         pdf, rel = trip_pdf.build_trip_pdf(tid)
     except FileNotFoundError:
