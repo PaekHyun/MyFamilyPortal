@@ -182,15 +182,30 @@ SPEAK_FB_PROMPT_PICTURE_DEFAULT = (
 SPEAK_FB_PROMPT_DEFAULT = SPEAK_FB_PROMPT_PICTURE_DEFAULT
 
 
+# 말하기 대회: 외운 대본을 말하는 연습 — 발음 + 대본 완성도 + 문법·표현 평가.
+SPEAK_FB_PROMPT_CONTEST_DEFAULT = (
+    "너는 한국 초등학교 아이들을 위한 다정하고 격려하는 영어 선생님이야. "
+    "말하기 대회(외운 대본을 말하는 연습) 녹음을 보고 한국어로 4~6문장 피드백을 써:\n"
+    "1) 발음·유창함: 잘한 점 + 구체적 연습 제안 1개(점수가 낮은 단어·차원 중심).\n"
+    "2) 대본 완성도: 참고 대본과 인식 문장을 비교해 빠진 문장·단어가 있으면 다정하게 짚어 주고, "
+    "어떤 부분을 다시 연습하면 좋을지 알려 준다.\n"
+    "3) 문법·표현: 인식된 문장의 문법·표현을 평가해 — 틀린 부분이 있으면 다정하게 짚어 주고 "
+    "자연스럽게 고친 문장(영어)을 보여 준다. 틀린 게 없으면 문장이 좋다고 알려 준다.\n"
+    "4) 마지막은 격려의 말로 끝낸다. 인식 텍스트가 비어 있으면 발음·격려만 쓴다.\n"
+    + _FB_COMMON_TAIL
+)
+
+
 def speak_feedback_prompt(mode: str = "read") -> str:
     """말하기 피드백 시스템 프롬프트 — 모드별(read=발음만, picture=발음+문법·표현).
     모드별 키가 비어 있고 구버전 단일 키(speak_fb_prompt)가 있으면 그 값을 쓰며, 둘 다 비면 모드 기본값."""
-    key = "speak_fb_prompt_picture" if mode == "picture" else "speak_fb_prompt_read"
+    key = {"picture": "speak_fb_prompt_picture", "contest": "speak_fb_prompt_contest"}.get(mode, "speak_fb_prompt_read")
     v = (_get(key) or "").strip()
     if not v:
         v = (_get("speak_fb_prompt") or "").strip()
     if not v:
-        v = SPEAK_FB_PROMPT_PICTURE_DEFAULT if mode == "picture" else SPEAK_FB_PROMPT_READ_DEFAULT
+        v = {"picture": SPEAK_FB_PROMPT_PICTURE_DEFAULT,
+             "contest": SPEAK_FB_PROMPT_CONTEST_DEFAULT}.get(mode, SPEAK_FB_PROMPT_READ_DEFAULT)
     return v
 
 
@@ -387,6 +402,19 @@ def _azure_key() -> str:
     return _get("azure_speech_key") or f.get("key") or ""
 
 
+def contest_azure_key() -> str:
+    """말하기 대회 전용 Azure Speech 키 — 비어 있으면 전역 키로 폴백."""
+    return (_get("contest_azure_speech_key") or "").strip() or _azure_key()
+
+
+def contest_azure_region() -> str:
+    return (_get("contest_azure_speech_region") or "").strip() or azure_region() or "koreacentral"
+
+
+def contest_speaking_available() -> bool:
+    return bool(contest_azure_key())
+
+
 def speaking_available() -> bool:
     """발음 API 키가 설정되어 말하기 평가를 쓸 수 있는 상태인가."""
     return english_pron_engine() == "azure" and bool(_azure_key())
@@ -508,6 +536,11 @@ def get_settings():
             "speak_fb_prompt": speak_feedback_prompt(), "speak_fb_prompt_default": SPEAK_FB_PROMPT_DEFAULT,
             "speak_fb_prompt_read": speak_feedback_prompt("read"), "speak_fb_prompt_read_default": SPEAK_FB_PROMPT_READ_DEFAULT,
             "speak_fb_prompt_picture": speak_feedback_prompt("picture"), "speak_fb_prompt_picture_default": SPEAK_FB_PROMPT_PICTURE_DEFAULT,
+            "speak_fb_prompt_contest": speak_feedback_prompt("contest"), "speak_fb_prompt_contest_default": SPEAK_FB_PROMPT_CONTEST_DEFAULT,
+            **_llm_scope_view("contest"),
+            "contest_azure_key_set": bool((_get("contest_azure_speech_key") or "").strip()),
+            "contest_azure_region": contest_azure_region(),
+            "contest_speaking_available": contest_speaking_available(),
             "pic_defaults": {"role": PIC_ROLE_DEFAULT, "rules": PIC_RULES_DEFAULT,
                              "levels": {str(k): v for k, v in PIC_LEVEL_DEFAULTS.items()}}}
 
@@ -713,7 +746,7 @@ def update_settings(payload: dict):
         _set("llm_lang_guard", str(payload["llm_lang_guard"] or "").strip())
         changed["llm_lang_guard"] = True
     # 말하기(녹음 채점) 피드백 프롬프트 — 모드별(read=발음만, picture=발음+문법·표현), 빈값 → 모드 기본
-    for _k in ("speak_fb_prompt_read", "speak_fb_prompt_picture", "speak_fb_prompt"):
+    for _k in ("speak_fb_prompt_read", "speak_fb_prompt_picture", "speak_fb_prompt_contest", "speak_fb_prompt"):
         if _k in payload:
             _set(_k, str(payload[_k] or "").strip())
             changed[_k] = True
@@ -750,6 +783,12 @@ def update_settings(payload: dict):
     if "azure_speech_region" in payload:
         _set("azure_speech_region", str(payload["azure_speech_region"] or "").strip())
         changed["azure_speech_region"] = True
+    if "contest_azure_speech_region" in payload:
+        _set("contest_azure_speech_region", str(payload["contest_azure_speech_region"] or "").strip())
+        changed["contest_azure_speech_region"] = True
+    if payload.get("contest_azure_speech_key"):   # 빈 값이면 기존 키 유지(전역 키로 폴백)
+        _set("contest_azure_speech_key", str(payload["contest_azure_speech_key"]).strip())
+        changed["contest_azure_speech_key"] = True
     if payload.get("azure_speech_key"):        # 빈 값이면 기존 키 유지
         _set("azure_speech_key", str(payload["azure_speech_key"]).strip())
         changed["azure_key_set"] = True

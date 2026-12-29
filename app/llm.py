@@ -60,7 +60,7 @@ def _stage_cfg(n: int, scope: str = "common") -> dict:
     from . import config
     f = config.load_keys()
     s = "" if n == 1 else str(n)
-    if scope in ("read", "picture", "eval"):
+    if scope in ("read", "picture", "eval", "contest"):
         sec = f.get(f"llm_{scope}{s}") or {}
         dbeng = _get(f"llm_{scope}_engine{s}")
         eng = (dbeng if dbeng and dbeng.lower() != "none" else "") or sec.get("engine") or ""

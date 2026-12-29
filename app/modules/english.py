@@ -849,9 +849,13 @@ def gamification(profile: int | None = None):
 # 그림 모드 참고 텍스트: AI 설명 전문 / 짧은 목표 문장(english_targets 캐시) / 자유 말하기(unscripted)
 
 
-def _groq_stt_cfg() -> dict | None:
-    """STT(Whisper)용 Groq 설정 — read 스코프 1~3 → common 1~3 순으로 탐색."""
-    for scope in ("read", "common"):
+def _groq_stt_cfg(scope: str = "read") -> dict | None:
+    """STT(Whisper)용 Groq 설정 — 용도 스코프 1~3 → common 1~3 순으로 탐색.
+
+    대회(scope="contest")는 대회 전용 Groq 설정을 먼저 보고, 비어 있으면 공통으로 폴백한다.
+    (따라읽기/그림 스코프와 섞지 않음 — 대회 STT는 별개 설정으로 관리.)
+    """
+    for sc in ((scope, "common") if scope != "common" else ("common",)):
         for n in (1, 2, 3):
             c = llm._stage_cfg(n, scope)
             if c["engine"] == "groq" and c["api_key"]:

@@ -174,6 +174,10 @@ export async function viewSettings() {
         <input id="setAzKey" type="password" class="grow" placeholder="${st.azure_key_set ? "키 설정됨 (변경 시에만 입력)" : "Azure Speech 키"}" />
         <button class="ghost" id="setAzTest" style="white-space:nowrap" title="입력한 리전·키로 연결을 테스트합니다(TTS 합성 1회 — 저장하지 않음)">🧪 키 테스트</button></div>
       <div class="row" style="margin-top:4px"><span class="muted" id="setAzTestRes" style="font-size:12px;word-break:break-all"></span></div>
+      <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
+      <div class="muted"><b>🏆 말하기 대회 전용 Azure</b> — 비우면 위 전역 Azure 설정으로 폴백합니다. 대회 STT(Whisper)는 아래 <b>🏆 말하기 대회</b> LLM 탭의 Groq 설정을 씁니다.</div>
+      <div class="row" style="margin-top:6px"><input id="setCtAzRegion" class="grow" placeholder="대회 Azure 리전 (예: koreacentral)" value="${esc(st.contest_azure_region || "")}" />
+        <input id="setCtAzKey" type="password" class="grow" placeholder="${st.contest_azure_key_set ? "대회 키 설정됨 (변경 시에만 입력)" : "대회 Azure Speech 키(선택)"}" /></div>
       <div class="muted" style="margin-top:8px">키는 서버 설정(settings)에 저장됩니다(git 제외). Azure 무료(F0) 월 5시간.</div>
       <div class="muted" style="margin-top:4px">또는 파일로 관리: <b>data/secrets/_cred_key.json</b> — 예: <code>docs/_cred_key.example.json</code> 복사 후 <code>azure_speech.key</code>/<code>region</code>, <code>llm.api_key</code> 입력(화면 입력이 우선).</div>
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
@@ -259,6 +263,9 @@ export async function viewSettings() {
       <div class="row" style="margin-top:8px"><span class="muted" style="width:130px">🖼 그림 보고 말하기(발음+문법)</span>
         <button class="ghost" id="setSpeakFbPictureReset">🔄 기본값</button></div>
       <div class="row" style="margin-top:4px"><textarea id="setSpeakFbPicture" class="grow" rows="6" placeholder="${esc(st.speak_fb_prompt_picture_default || "")}">${esc(st.speak_fb_prompt_picture || "")}</textarea></div>
+      <div class="row" style="margin-top:8px"><span class="muted" style="width:130px">🏆 말하기 대회(발음+대본 완성도+문법)</span>
+        <button class="ghost" id="setSpeakFbContestReset">🔄 기본값</button></div>
+      <div class="row" style="margin-top:4px"><textarea id="setSpeakFbContest" class="grow" rows="6" placeholder="${esc(st.speak_fb_prompt_contest_default || "")}">${esc(st.speak_fb_prompt_contest || "")}</textarea></div>
       <hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
       <div class="muted">단어 사전(한↔영), 자료관리 OCR 후 <b>영→한 번역</b>, 그림 보고 말하기 <b>단계별 설명</b>에 사용합니다.</div>
       <div class="muted" style="margin-top:8px">용도를 골라 순위(1·2·3)별 LLM을 지정합니다. 1순위 실패 시 2→3순위로 자동 시도합니다. 용도별 엔진이 "없음"이면 아래 <b>공통</b>을 씁니다.<br><b>그림보고 말하기</b>는 그림을 직접 보내므로 <b>비전 모델</b>을 지정하세요(예: Groq <code>meta-llama/llama-4-maverick-17b-128e-instruct</code> / <code>…-scout-17b-16e-instruct</code>, Gemini, 자체 서버 VL). 비전 미지원이면 OCR 텍스트로 자동 폴백합니다.</div>
@@ -273,7 +280,7 @@ export async function viewSettings() {
     async function renderLlmScope() {
       const tabs = $("#llmScopeTabs");
       tabs.innerHTML = "";
-      for (const [k, label] of [["common", "공통"], ["read", "📖 따라읽기(번역)"], ["picture", "🖼 그림보고 말하기"]]) {
+      for (const [k, label] of [["common", "공통"], ["read", "📖 따라읽기(번역)"], ["picture", "🖼 그림보고 말하기"], ["contest", "🏆 말하기 대회"]]) {
         const b = el(`<button class="${k === llmScope ? "active" : ""}">${label}</button>`);
         b.onclick = () => { llmScope = k; window._llmScope = k; renderLlmScope(); };
         tabs.appendChild(b);
@@ -392,6 +399,7 @@ export async function viewSettings() {
     $("#setLangGuardReset").onclick = () => { $("#setLangGuard").value = st.lang_guard_default || ""; };
     $("#setSpeakFbReadReset").onclick = () => { $("#setSpeakFbRead").value = st.speak_fb_prompt_read_default || ""; };
     $("#setSpeakFbPictureReset").onclick = () => { $("#setSpeakFbPicture").value = st.speak_fb_prompt_picture_default || ""; };
+    $("#setSpeakFbContestReset").onclick = () => { $("#setSpeakFbContest").value = st.speak_fb_prompt_contest_default || ""; };
     // ── 공통 [설정 저장] — 영어 탭의 모든 입력을 한 번에 저장 ──
     $("#setSave").onclick = async () => {
       const pl = {};
@@ -430,6 +438,9 @@ export async function viewSettings() {
       pl.llm_lang_guard = $("#setLangGuard").value;
       pl.speak_fb_prompt_read = $("#setSpeakFbRead").value;
       pl.speak_fb_prompt_picture = $("#setSpeakFbPicture").value;
+      pl.speak_fb_prompt_contest = $("#setSpeakFbContest").value;
+      pl.contest_azure_speech_region = $("#setCtAzRegion").value.trim();
+      const ctazk = $("#setCtAzKey").value.trim(); if (ctazk) pl.contest_azure_speech_key = ctazk;
       // LLM(현재 용도 탭의 1·2·3순위)
       const post = llmScope === "common" ? "" : "_" + llmScope;
       for (const n of [1, 2, 3]) {

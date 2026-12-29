@@ -225,6 +225,39 @@ CREATE TABLE IF NOT EXISTS english_attempts (
     reference_text  TEXT,
     source          TEXT
 );
+-- ── 말하기 대회(모듈 6 확장): 주제·참여자별 대본·촬영 시도 ──
+CREATE TABLE IF NOT EXISTS contest_topics (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    title      TEXT,
+    note       TEXT,
+    created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS contest_scripts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    topic_id    INTEGER,
+    participant TEXT,        -- dad(아빠) / mom(엄마) / siyeon(시연)
+    level       TEXT,        -- 자유 입력(초급 1, 중급 2, 고급 1 …) — datalist 제안 목록 + 자유 입력
+    script_en   TEXT,
+    script_ko   TEXT,
+    created_at  TEXT
+);
+CREATE TABLE IF NOT EXISTS contest_attempts (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    script_id       INTEGER,
+    participant     TEXT,
+    video_path      TEXT,    -- 기록용 촬영 영상(rel_path)
+    audio_path      TEXT,    -- 평가용 WAV(rel_path)
+    status          TEXT DEFAULT 'pending',  -- pending(저장만) / evaluated / failed
+    azure_scores    TEXT,    -- JSON: pron/accuracy/fluency/completeness/prosody + words
+    stt_text        TEXT,    -- Whisper STT 인식 문장(항상 병행)
+    recognized_text TEXT,    -- LLM 피드백 입력용 인식 문장(azure 우선, 없으면 STT)
+    feedback        TEXT,    -- LLM 피드백(대회 전용 프롬프트)
+    feedback_source TEXT,
+    score           INTEGER, -- Azure pron 없으면 STT 유사도
+    detail          TEXT,    -- JSON: 평가 메타(azure_ok, stt_ok, error)
+    created_at      TEXT,
+    evaluated_at    TEXT
+);
 -- 그림 보고 말하기: 짧은 목표 문장 캐시(LLM 생성 — 채점 참고 텍스트용, 페이지×단계별)
 CREATE TABLE IF NOT EXISTS english_targets (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,

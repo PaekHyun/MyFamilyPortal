@@ -2,6 +2,7 @@
 // 자료관리(업로드·트리·OCR·AI 단계)는 english-manage.js 로 분리.
 import { API, $, _cfg, api, el, esc, lhOf, nl2br, post, view } from "./core.js";
 import { enManage } from "./english-manage.js";
+import { enContest } from "./contest.js";
 import { createMicRecorder } from "./recorder.js";
 
 let ENSUB = "learn";   // 영어 탭 서브탭: learn(학습) / manage(자료관리)
@@ -46,12 +47,13 @@ async function enLearn() {
   if (!body) return;   // await 중 화면이 다른 탭으로 바뀌면 DOM이 사라짐 — null 오류 방지
   body.innerHTML = `<div class="row" style="margin-bottom:12px" id="enModeTabs"></div><div id="enModeBody"></div>`;
   const tabs = $("#enModeTabs");
-  for (const [k, label] of [["read", "📖 따라 읽기"], ["picture", "🖼 그림 보고 말하기"], ["vocab", "📓 단어장"]]) {
+  for (const [k, label] of [["read", "📖 따라 읽기"], ["picture", "🖼 그림 보고 말하기"], ["contest", "🏆 말하기 대회"], ["vocab", "📓 단어장"]]) {
     const b = el(`<button class="${k === ENMODE ? "active" : ""}">${label}</button>`);
     b.onclick = () => { ENMODE = k; enLearn(); };
     tabs.appendChild(b);
   }
   if (ENMODE === "vocab") return await enVocab(st);
+  if (ENMODE === "contest") return await enContest();
   return await enPages(st);
 }
 

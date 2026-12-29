@@ -1,5 +1,6 @@
 // ── 모듈 6: 영어 — 자료관리 서브탭(시리즈/책/페이지 업로드·트리·OCR·AI 단계) ──
 import { API, $, api, esc, lightbox, patch, post, upload, _cfg } from "./core.js";
+import { enContestManage } from "./contest-manage.js";
 
 const picN = () => Math.max(1, Number(_cfg.pic_level_count) || 5);   // 사용 단계 수(설정→영어)
 // 3단계 상태 점: 전부●(초록) / 일부◐(주황 반칸) / 없음○(회색) — CSS 드로잉(폰트 글리프 무관)
@@ -21,7 +22,8 @@ let selPage = null;        // 트리에서 선택한 페이지(id) — 텍스트
 let ENMMOVE = null;        // 이동 폼을 펼친 페이지 id — ⇄ 누르면 이 페이지 아래에 책 선택 행이 뜬다
 
 export async function enManage() {
-  const kind = ENMANKIND;                       // read | picture
+  const kind = ENMANKIND;                       // read | picture | contest
+  if (kind === "contest") return await enContestManage();
   const series = await api(`/english/series?kind=${kind}`);
   const books = await api(`/english/books?kind=${kind}`);
   const isPic = kind === "picture";
@@ -32,6 +34,7 @@ export async function enManage() {
       <select id="enManKind" style="width:230px">
         <option value="read" ${kind === "read" ? "selected" : ""}>📖 따라 읽기 (그림+영어+번역)</option>
         <option value="picture" ${kind === "picture" ? "selected" : ""}>🖼 그림 보고 말하기 (그림만)</option>
+        <option value="contest" ${kind === "contest" ? "selected" : ""}>🏆 말하기 대회 (주제·대본)</option>
       </select></div>
     <div class="card"><h3>시리즈</h3>
       <div class="row"><input class="grow" id="enSeries" placeholder="시리즈명 (예: Activity)"><button class="primary" id="enSeriesAdd">시리즈 추가</button></div>
