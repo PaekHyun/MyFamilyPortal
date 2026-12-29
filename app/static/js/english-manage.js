@@ -245,6 +245,13 @@ export async function enManage() {
         <button class="ghost" id="enBatchTts">🔊 TTS 재처리</button></div>
       <div class="muted" style="margin-top:6px">페이지를 체크하고 순차 재처리합니다. <b>전부</b>=OCR·번역·TTS 다시, <b>OCR</b>=이미지에서 영어 재추출(번역·TTS는 유지 — 필요하면 이어서 번역/TTS 재처리나 '전부' 실행), <b>번역</b>=기존 영어로 재번역, <b>TTS</b>=기존 영어로 mp3 재합성. 실패해도 기존 값은 유지됩니다.</div>
       <div class="muted" id="enTreeMsg" style="margin-top:4px"></div>`}
+      <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:6px;align-items:center">
+        <span class="muted">체크한 페이지 일괄 이동</span>
+        <select id="enMoveAllSel" style="max-width:240px">${bks.map((b2) => `<option value="${b2.id}">${esc((serById[b2.series_id] || "") + (serById[b2.series_id] ? " / " : "") + b2.name)}</option>`).join("") || '<option value="">책이 없어요</option>'}</select>
+        <button class="primary" id="enMoveAll" ${bks.length ? "" : "disabled"}>⇄ 선택한 페이지 이동</button>
+        <span class="muted" id="enMoveAllMsg"></span>
+      </div>
+      <div class="muted" style="margin-top:4px">체크박스로 페이지를 여러 장 선택한 뒤, 위에서 옮길 책을 골라 <b>선택한 페이지 이동</b>을 누르세요. (한 장씩 옮기려면 행의 ⇄ 버튼도 있어요.)</div>
       ${(!isPic && selPage) ? `<div class="row" style="margin-top:8px"><button class="ghost" id="enEditTxt">✏ 텍스트 수정</button><button class="ghost" id="enRedo">🔁 다시 번역·읽기</button></div>
       <div id="enEdit" style="display:none;margin-top:8px"><textarea id="enEditArea" style="width:100%;min-height:110px;font-family:inherit"></textarea>
       <div class="row" style="margin-top:6px"><button class="primary" id="enEditSave">저장</button><button class="primary" id="enEditSave2">저장 + 다시 번역·읽기</button><button class="ghost" id="enEditCancel">취소</button></div><div class="muted" id="enEditMsg"></div></div>` : ""}`;
@@ -305,6 +312,23 @@ export async function enManage() {
       updCount();
     };
     updCount();
+    // ── 체크한 페이지 일괄 이동 ──
+    const bMoveAll = box.querySelector("#enMoveAll");
+    if (bMoveAll) bMoveAll.onclick = async () => {
+      const ids = Object.keys(ENMSEL).filter((k) => ENMSEL[k]).map(Number);
+      const msg = box.querySelector("#enMoveAllMsg");
+      if (!ids.length) { if (msg) msg.textContent = "체크박스로 페이지를 먼저 선택하세요."; return; }
+      const target = parseInt((box.querySelector("#enMoveAllSel") || {}).value, 10);
+      if (!target) { if (msg) msg.textContent = "옮길 책을 선택하세요."; return; }
+      if (!confirm(`선택한 페이지 ${ids.length}장을 다른 책으로 이동할까요?`)) return;
+      try {
+        const r = await post("/english/pages/move", { page_ids: ids, book_id: target });
+        ENMSEL = {};   // 이동한 페이지 선택 해제
+        await renderBookPages(); await renderTree();
+        const m2 = box.querySelector("#enMoveAllMsg");
+        if (m2) m2.textContent = `${r.moved ?? ids.length}장 이동했어요.`;
+      } catch (e) { if (msg) msg.textContent = "이동 실패: " + (e.message || e); }
+    };
     const runBatch = async (step, label, extraQ) => {
       const ids = Object.keys(ENMSEL).filter((k) => ENMSEL[k]).map(Number).sort((a, b) => a - b);
       const msg = box.querySelector("#enTreeMsg");

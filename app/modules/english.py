@@ -685,6 +685,35 @@ def delete_page(pid: int):
     return {"ok": True}
 
 
+@router.post("/pages/move")
+def move_pages(payload: dict):
+    """선택한 페이지들을 한 번에 다른 책으로 이동 — 종류 불일치·없는 페이지가 있으면 전체 중단."""
+    try:
+        target = int(payload.get("book_id"))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "대상 책을 선택하세요")
+    ids = []
+    for v in payload.get("page_ids") or []:
+        try: ids.append(int(v))
+        except (TypeError, ValueError): pass
+    ids = list(dict.fromkeys(ids))
+    if not ids:
+        raise HTTPException(400, "이동할 페이지를 선택하세요")
+    bk = db.query_one("SELECT kind FROM english_books WHERE id=?", (target,))
+    if not bk:
+        raise HTTPException(400, "대상 책을 찾을 수 없어요")
+    rows = db.query("SELECT id, kind, book_id FROM english_pages WHERE id IN (%s)" % ",".join("?" * len(ids)), tuple(ids))
+    if len(rows) != len(ids):
+        raise HTTPException(404, "일부 페이지를 찾을 수 없어요 — 이동을 취소했습니다")
+    for pg in rows:
+        if pg["book_id"] == target: continue
+        if (bk["kind"] or "read") != (pg["kind"] or "read"):
+            raise HTTPException(400, "다른 종류(따라 읽기/그림 보고 말하기)의 책으로는 옮길 수 없어요")
+    with db.tx() as c:
+        c.executemany("UPDATE english_pages SET book_id=? WHERE id=?", [(target, i) for i in ids])
+    return {"ok": True, "moved": len(ids)}
+
+
 @router.patch("/pages/{pid}")
 def update_page(pid: int, payload: dict):
     # 책 이동: 대상 책이 있어야 하고, 책 종류(kind)와 페이지 종류가 같아야 한다
