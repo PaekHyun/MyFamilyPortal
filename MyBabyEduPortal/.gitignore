@@ -1,0 +1,38 @@
+# MyBabyPortal (루트) ignore
+# 코드·예시는 추적, 실제 데이터·비밀값·로컬 설정은 추적하지 않는다.
+
+# 로컬 데이터 (DB·첨부·인증서)
+data/
+*.db
+*.db-journal
+*.sqlite
+
+# 비밀값 — 실제 시크릿은 data/secrets/ 한 곳(data/ 규칙이 커버). 예시 템플릿은 docs/
+secrets/*
+_cred_api.txt
+_cred_key.json
+_cred_key.txt
+*.key
+*.pem
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Node
+node_modules/
+
+# OS / 편집기
+.DS_Store
+Thumbs.db
+*.swp
+
+# 백업 잔여물
+*.bak
+*.bak.lock
+*.bak.meta
+
+# PaddleOCR 동봉 모델(대용량, download_models.py 로 받음) — 저장소에는 두지 않음
+models/

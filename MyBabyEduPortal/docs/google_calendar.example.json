@@ -1,0 +1,28 @@
+{
+  "_설명": "구글 캘린더 연동 설정. 이 파일을 data/secrets/google_calendar.json 으로 복사해 값을 채우세요. (data/ 는 git 제외)",
+  "_발급": "https://console.cloud.google.com → 프로젝트 생성 → Google Calendar API 사용 설정 → OAuth 동의 화면 → 사용자 인증 정보 → OAuth 클라이언트 ID(데스크톱 앱)",
+  "_캘린더ID": "Google 캘린더 → 해당 캘린더 [설정 및 공유] → 아래 '캘린더 통합'의 캘린더 ID 복사 (기본 달력은 primary)",
+  "_main": "메인 캘린더는 목록으로 여러 개 지정합니다. 여기 넣은 캘린더가 모두 포털 캘린더에 표시됩니다.",
+  "_calendar_labels": "캘린더 ID의 표시 이름을 지정합니다(선택). 지정하지 않으면 구글 캘린더 이름으로 표시됩니다. 캘린더를 추가하면 main 목록과 여기만 수정하면 됩니다.",
+  "client_id": "",
+  "client_secret": "",
+  "calendar_ids": {
+    "main": [
+      "가족캘린더_ID@group.calendar.google.com",
+      "정민캘린더_ID@group.calendar.google.com",
+      "현캘린더_ID@group.calendar.google.com",
+      "시연캘린더_ID@group.calendar.google.com"
+    ],
+    "diary_kid": "아이일기_ID@group.calendar.google.com",
+    "diary_mom": "엄마일기_ID@group.calendar.google.com",
+    "diary_dad": "아빠일기_ID@group.calendar.google.com"
+  },
+  "calendar_labels": {
+    "가족캘린더_ID@group.calendar.google.com": "가족",
+    "정민캘린더_ID@group.calendar.google.com": "정민",
+    "현캘린더_ID@group.calendar.google.com": "현",
+    "시연캘린더_ID@group.calendar.google.com": "시연"
+  },
+  "scopes": ["https://www.googleapis.com/auth/calendar"],
+  "sync_minutes": 10
+}

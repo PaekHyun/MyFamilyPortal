@@ -1,0 +1,74 @@
+# MyFamilyPortal — 실행 의존성 (Miniforge / pip)
+#
+# 설치(둘 중 하나):
+#   conda create -n myfamilyportal python=3.12 -y
+#   conda activate myfamilyportal
+#   pip install -r requirements.txt
+#   (또는 conda로도 가능: conda install fastapi uvicorn httpx pillow reportlab python-multipart)
+#
+# 실행:
+#   cd MyFamilyPortal
+#   python serve.py            (http://127.0.0.1:8788)
+#   python serve.py https      (https://<LAN-IP>:8788, 자체 서명 — 모바일/마이크용)
+#   (또는  uvicorn app.main:app / run.bat 더블클릭)
+
+# ── 필수(웹 서버·파일 업로드·이미지/PDF) ─────────────────────
+fastapi==0.136.1
+uvicorn==0.46.0
+python-multipart==0.0.27      # File/UploadFile(사진·음성 업로드)에 필요
+pillow==12.1.1                # 썸네일·이미지 처리
+pillow-heif                   # HEIC(아이폰·삼성 '고효율' 사진) 디코딩 — 썸네일·원근크롭·서빙 JPEG 변환(2026-12-23).
+                              # 미설치 시 HEIC 사진: 썸네일 생성 실패 + 크롬계 브라우저에서 미리보기 안 됨(원본 저장은 정상).
+                              # 미설치해도 포털은 정상 동작 — HEIC 사용자만 설치 권장.
+reportlab==4.4.10             # 연간 앨범 PDF 생성
+httpx==0.28.1                 # 구글 캘린더 REST 호출
+cryptography                  # 자체 서명 HTTPS 인증서 자동 생성(python serve.py https)
+
+# ── 아이 일기 '서버 자동 원근 크롭' · 앨범 영상 프레임 추출 ─────────────────────
+# 크롭 소스는 프로젝트에 내장되어 있다(app/perspective_crop.py — git 포함).
+# 모서리 검출은 DocAligner(AI·ONNX), 원근 보정·자르기는 OpenCV가 수행한다.
+# - opencv-python, numpy    : 원근 보정(반드시 필요)
+# - docaligner-docsaid      : DocAligner AI 모델 — 책/문서 모서리 4개 검출(정확도 높음)
+# - onnxruntime             : DocAligner 추론 백엔드(CPU). 미설치면 DocAligner 사용 불가
+# ※ DocAligner는 첫 사용 시 AI 모델을 자동 다운로드한다(인터넷 필요, 이후 캐시되어 빠름).
+# ※ docaligner/onnxruntime 미설치 시: 내장 OpenCV 검출로 자동 폴백(동작하나 정확도 낮음).
+#    둘 다 없으면 크롭 없이 원본만 저장 — 포털은 정상 동작.
+# ※ [Windows 전용] DocAligner AI 검출은 turbojpeg DLL을 추가로 필요로 한다 — 설치법은 SETUP.md §10.1 참고.
+#    DLL이 없으면 DocAligner import가 실패해 자동으로 OpenCV 검출로 폴백된다(포털 정상 동작).
+# ※ opencv는 4.x로 고정: DocAligner의 의존성(capybara)가 >=4.12를 요구하고, 5.x는 이 앱에서 미검증이라 <5 고정.
+#    (numpy<2.3은 opencv 4.12 제약으로 자동 적용됩니다 — 별도 고정 불필요)
+opencv-python>=4.12,<5
+numpy
+docaligner-docsaid
+onnxruntime
+
+# ── 여행 모듈(12) xlsx 임포트 · 엑셀 템플릿 다운로드 ─────────────
+# 여행 기록 xlsx 임포트(app/trip_xlsx_import.py — 국내: 시트=여행 / 해외: 파일=여행)와
+# 여행 탭 '📥 엑셀 템플릿' 다운로드(app/trip_template.py)에 필요.
+# 미설치 시 임포트·템플릿 다운로드만 사용 불가(포털·여행 데이터는 정상 동작) — 이 모듈은 필요할 때만 import된다.
+# (다운로드 엔드포인트는 미설치면 503 + 'pip install openpyxl' 안내를 화면에 표시 — 2026-12-22)
+openpyxl
+
+# ── 선택: 영어 자료(따라 읽기) OCR / TTS ─────────────────────
+# OCR(책 사진 → 영어 텍스트)은 **별도 파일**로 설치합니다(GPU/CPU 중 하나만):
+#   CPU:  pip install -r requirements-ocr-cpu.txt
+#   GPU:  pip install -r requirements-ocr-gpu.txt   (NVIDIA/CUDA, 인덱스 맞춤 필요)
+#   ※ paddlepaddle 와 paddlepaddle-gpu 는 동시 설치 불가(같은 paddle 패키지).
+#   ※ 미설치면 OCR 없이 동작(그림만 저장).
+# TTS(읽어주기): 서버가 mp3를 만들어 재생합니다(권장).
+#   설치: pip install edge-tts   (아래 의존성에 포함 — requirements.txt 설치 시 함께 설치됨)
+#   미설치면 브라우저 음성으로 대체.
+edge-tts
+
+# ── 선택: 개발/테스트 ────────────────────────────────────────
+# pytest
+
+# ── 선택(상세): 말하기 채점(STT) — 후속 ──────────────────
+# faster-whisper              # 음성인식(STT, 로컬)
+
+# ── 선택: 영어 발음 채점(Azure Pronunciation Assessment) ──
+# 학습 탭 녹음 → Azure PA 정밀 채점(4차원+종합 점수)에 사용.
+# 미설치해도 앱은 정상 동작(폴백: Groq Whisper STT '참조 점수' + LLM 피드백) — lazy import.
+# 실제 Azure 채점을 쓰려면 설치:  pip install azure-cognitiveservices-speech
+# (설정→영어에서 발음 평가를 'azure'로 + data/secrets/_cred_key.json의 azure_speech 키 필요)
+# azure-cognitiveservices-speech

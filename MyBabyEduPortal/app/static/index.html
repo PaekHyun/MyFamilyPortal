@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>My Family Portal</title>
+<style>
+  @font-face{font-family:"Paperlogy";src:url("/static/fonts/Paperlogy-3Light.ttf") format("truetype");font-weight:300;font-display:swap}
+  @font-face{font-family:"Paperlogy";src:url("/static/fonts/Paperlogy-4Regular.ttf") format("truetype");font-weight:400;font-display:swap}
+  @font-face{font-family:"Paperlogy";src:url("/static/fonts/Paperlogy-5Medium.ttf") format("truetype");font-weight:500;font-display:swap}
+  @font-face{font-family:"Paperlogy";src:url("/static/fonts/Paperlogy-6SemiBold.ttf") format("truetype");font-weight:600;font-display:swap}
+  @font-face{font-family:"Paperlogy";src:url("/static/fonts/Paperlogy-7Bold.ttf") format("truetype");font-weight:700;font-display:swap}
+  @font-face{font-family:"Paperlogy";src:url("/static/fonts/Paperlogy-8ExtraBold.ttf") format("truetype");font-weight:800;font-display:swap}
+  :root{--bg:#f4f9fd;--card:#ffffff;--ink:#37474f;--sub:#7a94a6;--line:#ddebf5;--accent:#4da6e8;--accent-soft:#d6ecfb;--mint:#d6ecfb;--lav:#e3f0fb;--green:#e2f3e8;--sky:#d6ecfb;--cream:#fff3d6;--pink:#d6ecfb;--ok:#4da88a;--warn:#d9534f}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Paperlogy",system-ui,-apple-system,"Malgun Gothic",sans-serif;background:var(--bg);color:var(--ink);font-weight:400;letter-spacing:-.01em}
+  header{display:flex;align-items:center;gap:14px;padding:16px 24px;background:#fffdf9;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+  header h1{font-size:22px;margin:0;font-weight:800;letter-spacing:-.02em;color:var(--accent)}
+  header h1#brand{cursor:pointer;user-select:none;transition:opacity .15s}
+  header h1#brand:hover{opacity:.7}
+  nav{display:flex;flex-wrap:wrap;gap:6px}
+  nav button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 14px;cursor:pointer;font-size:14px;font-family:inherit;font-weight:600;color:#3c3c46;transition:.15s}
+  nav button:hover{background:var(--accent-soft);border-color:var(--accent-soft)}
+  nav button.active{background:var(--accent);color:#fff;border-color:var(--accent);box-shadow:0 2px 6px rgba(77,166,232,.35)}
+  main{padding:22px;max-width:1120px;margin:0 auto}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+  .en-study{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px}
+  .en-study2{display:grid;grid-template-columns:1fr 240px;gap:12px}
+  .card{background:var(--card);border:3px solid var(--line);border-radius:24px;padding:20px;box-shadow:0 8px 20px rgba(93,64,55,.06)}
+  .card h3{margin:0 0 10px;font-size:15px;color:var(--sub);font-weight:700}
+  .big{font-size:24px;font-weight:800}
+  ul{margin:0;padding-left:0;list-style:none}
+  li{margin:0;padding:8px 0;border-bottom:1px dashed var(--line)}
+  li:last-child{border-bottom:0}
+  .muted{color:var(--sub);font-size:13px}
+  .tag{font-size:12px;color:#33455c;background:var(--lav);padding:2px 9px;border-radius:999px}
+  .pill{display:inline-block;background:var(--green);color:#244226;border-radius:999px;padding:2px 9px;font-size:12px;margin-right:4px}
+  input,select,textarea{font:inherit;font-size:14px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+  input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(48,96,144,.12)}
+  textarea{width:100%;min-height:70px;resize:vertical}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .row>*{flex:0 0 auto}
+  .row .grow{flex:1 1 200px}
+  button{font:inherit;font-size:14px;border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 13px;cursor:pointer;font-weight:600;color:#3c3c46;transition:.15s}
+  button:hover{border-color:#b9b9c4}
+  button.primary{background:var(--accent);color:#fff;border-color:var(--accent);box-shadow:0 3px 10px rgba(77,166,232,.35)}
+  button.primary:hover{background:#3a97dd}
+  button.ghost{background:#fafafa}
+  button:disabled{opacity:.5;cursor:default;box-shadow:none}
+  .thumb{width:100%;border-radius:12px;margin-top:8px;object-fit:cover;border:1px solid var(--line)}
+  .imggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+  /* 아이 일기: 제목 아래 줄바꿈해서 사진, 사진 그룹/대표/삭제 */
+  .kid-cover{display:block;margin-bottom:6px}
+  .en-pic-mask{filter:blur(10px);user-select:none;-webkit-user-select:none;transition:filter .2s}
+  .kid-imgs{display:flex;flex-wrap:wrap;gap:6px}
+  .kid-img img,.kid-photo img{cursor:zoom-in;border-radius:12px;border:1px solid var(--line);max-width:140px;display:block}
+  .kid-photo{position:relative}
+  .kid-photo-bar{display:flex;gap:6px;align-items:center;margin-top:4px}
+  .kid-photo-bar .tag{display:inline-flex;align-items:center;gap:4px}
+  /* 라이트박스(사진 확대) */
+  .lightbox{position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:1000;cursor:zoom-out}
+  .lightbox img{max-width:94vw;max-height:94vh;border-radius:10px}
+  .bar{height:9px;background:#eceef2;border-radius:999px;overflow:hidden}
+  .bar>i{display:block;height:100%;background:var(--accent)}
+  dialog{border:0;border-radius:18px;padding:0;max-width:560px;width:92%;box-shadow:0 18px 60px rgba(30,40,60,.2)}
+  dialog::backdrop{background:rgba(30,40,60,.35)}
+  dialog .body{padding:20px}
+  .search-hero{text-align:center;padding:36px 0}
+  .search-hero input{width:100%;max-width:520px;font-size:18px;padding:14px 18px;border-radius:999px}
+  .ssort-row{justify-content:center}
+  .daypicker{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .searchbox{display:flex;gap:8px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:6px 8px 6px 18px}
+  .searchbox input{border:0;flex:1;font-size:16px;background:transparent}
+  .searchbox input:focus{box-shadow:none}
+  .sticky{position:sticky;top:76px}
+  /* ── 캘린더(월 그리드) — 파스텔 ── */
+  .cal-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  .cal-bar .m{font-size:20px;font-weight:800;min-width:150px}
+  .cal-bar button.sw{width:34px;height:34px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;font-size:16px}
+  .cal-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+  .cal-week div{padding:8px 4px;text-align:center;font-size:12px;color:var(--sub);font-weight:600}
+  .cal-week .sun{color:#c0392b}.cal-week .sat{color:#2b6cb0}
+  .cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+  .cal-cell{min-height:96px;border:1px solid var(--line);border-radius:16px;padding:6px 7px;background:#fff;cursor:pointer;overflow:hidden;transition:transform .12s, box-shadow .12s;position:relative}
+  .cal-cell .growth-bar{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(to top,rgba(77,166,232,.35),rgba(77,166,232,.12));pointer-events:none}
+  .cal-cell:hover{box-shadow:0 6px 16px rgba(93,64,55,.08);transform:translateY(-2px)}
+  .cal-cell.out{opacity:.45}
+  .cal-cell.today{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+  .cal-cell.sel{background:#eef1ff;border-color:var(--accent)}
+  .cal-cell .dnum{font-size:13px;font-weight:700}
+  .cal-cell .ev{font-size:11px;margin-top:3px;padding:2px 6px;border-radius:7px;background:var(--sky);color:#33455c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cal-cell .ev.kd{background:var(--cream);color:#7a5a12}
+  .cal-cell .ev .clip{opacity:.8}
+  .cal-cell .ev{border-left:3px solid transparent}
+  .cal-cell .ev[data-cal="0"]{border-left-color:#e88f6a;background:#fff0e6}
+  .cal-cell .ev[data-cal="1"]{border-left-color:#7aa8e8;background:#eaf2fc}
+  .cal-cell .ev[data-cal="2"]{border-left-color:#7ac78f;background:#e9f6ec}
+  .cal-cell .ev[data-cal="3"]{border-left-color:#c58ff0;background:#f4eafd}
+  .cal-cell .ev[data-cal="4"]{border-left-color:#e8bd5f;background:#fdf5dd}
+  .cal-cell .ev[data-cal="5"]{border-left-color:#e87aa8;background:#fdeaf2}
+  .cal-legend{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+  .cal-legend .chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer}
+  .cal-legend .chip.on{border-color:var(--accent);background:var(--accent-soft);font-weight:700}
+  .cal-dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+  .cal-side{display:grid;grid-template-columns:3fr 1fr;gap:16px;align-items:start}
+  /* ──영어 시도 이력 행 — 데스크톱은 flex 행, 모바일(≤600)에서 적층 — 아래 미디어 쿼리 블록 참조── */
+  .att-row{align-items:center;gap:8px;flex-wrap:wrap}
+  .att-date{font-size:12px;width:92px}
+  .att-score{width:44px;font-size:13px}
+  .att-text{order:99;flex:1 1 calc(100% - 100px);min-width:0;margin:0 0 6px 100px;white-space:normal;overflow-wrap:anywhere;font-size:max(12px,calc(var(--fb-fs,18px) - 2px))}
+  .att-fb{color:#8a7a66;margin:2px 0 0 100px;cursor:pointer;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .att-det{margin:4px 0 2px 100px}
+  @media(max-width:760px){.cal-side{grid-template-columns:1fr}.cal-cell{min-height:70px}.cal-cell .ev{font-size:10px}}
+  /* ── 모바일(≤600px) — 폰 화면 전용. PC·태블릿(768px 이상)은 기존 레이아웃 유지 ──
+     2026-12-17: 사용자가 보고한 짤림 수정(입력이 박스보다 큼, 영어 2컬럼 겹침, 탭바 줄줄이 적층 등) */
+  @media (max-width:600px){
+    header{flex-direction:column;align-items:stretch;gap:8px;padding:10px 14px}
+    header h1{font-size:18px}
+    nav{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+    nav::-webkit-scrollbar{display:none}
+    nav button{flex:0 0 auto;white-space:nowrap}
+    main{padding:12px}
+    .card{padding:14px;border-radius:18px}
+    /* form control는 컨테이너를 넘지 않게 — flex 축소 허용 + max-width */
+    input,select,textarea{max-width:100%;min-width:0}
+    .row>*{flex:0 1 auto}
+    .row .grow{flex:1 1 120px}
+    /* 캘린더: 칸을 작게 — 제목은 calendar.js가 점 뱃지로 그림 */
+    .cal-cell{min-height:56px;padding:4px 5px}
+    .cal-grid{gap:4px}
+    .cal-week div{padding:6px 2px;font-size:11px}
+    .cal-bar .m{min-width:0;font-size:17px}
+    .evdots{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px;align-items:center}
+    .evdots .cal-dot{width:8px;height:8px}
+    .evdots .more{font-size:10px;color:var(--sub)}
+    /* 검색: 입력창은 가로 전부, 정렬 콤보는 왼쪽 정렬 */
+    .search-hero{padding:16px 0}
+    .search-hero input{width:100%;max-width:100%;font-size:16px;padding:12px 16px}
+    .ssort-row{justify-content:flex-start}
+    /* 영어 학습·단어: 2컬럼 → 1컬럼 적층(minmax(0)로 내용물 신장 차단) */
+    .en-study,.en-study2{grid-template-columns:minmax(0,1fr)}
+    /* 시도 이력 행 적층: 날짜+태그+점수 / 인식 텍스트(줄바꿈) / 버튼 / 피드백 */
+    .att-row{display:block}
+    .att-text{display:block;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;margin:0;font-size:13px}
+    .att-fb{margin-left:0}
+    .att-det{margin-left:0}
+    #enResult,#enHistory{overflow-wrap:break-word}
+  }
+  .att{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:6px 0;border-bottom:1px dashed var(--line)}
+  .ambient{position:fixed;inset:0;background:#15171b;z-index:50;display:none;align-items:center;justify-content:center}
+  .ambient img{max-width:100%;max-height:100%}
+  .ambient .dday{position:fixed;right:20px;bottom:18px;color:#fff;font-size:15px;opacity:.9}
+
+  .blind{filter:blur(6px);user-select:none;transition:filter .15s}
+  .blind:hover{filter:blur(3px)}
+  /* ── 여행(모듈 12) — 카드·타임라인·지도·사진 ── */
+  .tp-card{cursor:pointer;transition:transform .12s,box-shadow .12s}
+  .tp-card:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(93,64,55,.10)}
+  .tp-filter.tp-on{background:var(--accent);color:#fff;border-color:var(--accent)}
+  [data-tview].tp-on{background:#8e7cc3;color:#fff;border-color:#8e7cc3}
+  .tp-map-holder svg{border-radius:14px}
+  .tp-day{border-left:3px solid var(--accent-soft);padding:2px 0 2px 12px;margin-bottom:14px}
+  .tp-day-h{display:flex;align-items:baseline;gap:8px;margin-bottom:4px}
+  .tp-act{padding:5px 0;border-bottom:1px dashed var(--line)}
+  .tp-act:last-child{border-bottom:0}
+  .tp-time{font-size:12px;color:var(--sub);min-width:74px;font-weight:600}
+  .tp-photo{position:relative}
+  .tp-photo img{cursor:zoom-in}
+  @media(max-width:600px){.tp-time{min-width:0}.tp-day{padding-left:8px}}
+  .tp-timeline{padding-left:18px;border-left:3px solid var(--accent-soft,#fde8ee);margin:4px 0 4px 6px}
+  .tp-tl-item{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;margin-bottom:12px;background:var(--card,#fff);border:1px solid var(--line);border-radius:12px}
+  .tp-tl-img{width:84px;height:64px;object-fit:cover;border-radius:8px;flex:none;background:var(--accent-soft,#fde8ee)}
+  @media print{
+    nav,#tabs,.card button,.card input,.card select,.card textarea,#tpTplMsg,.tp-add-form{display:none !important}
+    body{background:#fff !important}
+    .card{box-shadow:none !important;border:0 !important;margin:0 !important;page-break-inside:avoid}
+    .tp-day{page-break-inside:avoid}
+  }
+  /* ── 홈 여행 위젯(모듈 12 단계5) — 3등분: 다가올 여행·방문도시 지도·통계 ── */
+  .hm-trips{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:10px;align-items:start}
+  .hm-past{max-height:580px;overflow-y:auto;margin-top:4px}
+  .hm-past-title{font-size:12px;font-weight:700;color:var(--sub);margin-top:10px}
+  .hm-sub{font-size:13px;color:var(--sub);font-weight:700;margin:0 0 6px}
+  .hm-trips svg{max-width:100%;height:auto}
+  .hm-trips .tag{white-space:nowrap}
+  @media(max-width:760px){.hm-trips{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="brand" title="홈으로 이동">🏠 My Baby Edu Portal</h1>
+  <nav id="tabs"></nav>
+</header>
+<main id="view"></main>
+
+<div class="ambient" id="ambient"><img id="ambientImg" alt="" /><div class="dday" id="ambientDday"></div></div>
+
+<script type="module" src="/static/js/main.js?v=176"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+# MyFamilyPortal — 영어 자료(따라 읽기) OCR : **CPU 버전** (PaddleOCR)
+#
+# 설치:
+#   pip install -r requirements-ocr-cpu.txt
+#
+# ※ GPU를 쓰려면 이 파일 대신 requirements-ocr-gpu.txt 를 설치하세요.
+#   (paddlepaddle 와 paddlepaddle-gpu 는 같은 paddle 패키지를 제공 → **동시 설치 불가**)
+# ※ 첫 OCR 호출 시 모델을 내려받습니다(인터넷 필요).
+# ※ TTS(읽어주기)까지 원하면: pip install edge-tts
+
+paddlepaddle==3.3.1
+paddleocr==3.7.0

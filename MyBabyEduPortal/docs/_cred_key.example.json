@@ -1,0 +1,42 @@
+{
+  "_안내": "이 파일을 data/secrets/_cred_key.json 으로 복사 후 값을 채우세요. (data/ 는 git 제외 — 시크릿은 data/secrets 한 곳만 사용). 참고: _cred_key.json이 없으면 설정 화면 저장(💾) 시 현재 설정 값으로 자동 생성됩니다.",
+  "_설명": "LLM은 용도별(공통/따라읽기)로 나눌 수 있습니다. dictionaryapi.dev 는 키 불필요(영영 보강).",
+  "_우선순위": "설정 화면(DB) 입력 > 이 파일. 용도별(따라읽기) 엔진이 'none'/빈값이면 공통(llm)을 사용합니다.",
+  "_폴백": "각 용도에 n단계까지: llm(공통 1순위)·llm2·llm3, llm_read·llm_read2·llm_read3, llm_picture·llm_picture2·llm_picture3. 1순위 실패 시 2→3순위 자동 시도.",
+
+  "llm": {
+    "engine": "groq",
+    "api_key": "",
+    "base_url": "",
+    "model": "",
+    "_설명": "공통 1순위 — 모든 용도의 기본. engine: groq/gemini/openai/ollama/none",
+    "_예시_자체서버": "engine=openai, base_url=http://<server-ip>:8000/v1 (api_key 불필요)"
+  },
+  "llm2": { "engine": "none", "api_key": "", "base_url": "", "model": "", "_설명": "공통 2순위 폴백" },
+  "llm3": { "engine": "none", "api_key": "", "base_url": "", "model": "", "_설명": "공통 3순위 폴백" },
+
+  "llm_read": {
+    "engine": "none",
+    "api_key": "",
+    "base_url": "",
+    "model": "",
+    "_설명": "📖 따라읽기(번역) 1순위 — 번호 없는 키가 1순위입니다. 'none'이면 공통(llm) 사용"
+  },
+  "llm_read2": { "engine": "none", "api_key": "", "base_url": "", "model": "", "_설명": "📖 따라읽기 2순위 폴백(선택 섹션) — 없거나 'none'이면 공통(llm2) 사용" },
+  "llm_read3": { "engine": "none", "api_key": "", "base_url": "", "model": "", "_설명": "📖 따라읽기 3순위 폴백(선택 섹션) — 없거나 'none'이면 공통(llm3) 사용" },
+  "llm_picture": {
+    "engine": "none",
+    "api_key": "",
+    "base_url": "",
+    "model": "",
+    "_설명": "🖼 그림보고 말하기 1순위 — 번호 없는 키가 1순위입니다. 'none'이면 공통(llm) 사용"
+  },
+  "llm_picture2": { "engine": "none", "api_key": "", "base_url": "", "model": "", "_설명": "🖼 그림보고 말하기 2순위 폴백(선택 섹션) — 없거나 'none'이면 공통(llm2) 사용" },
+  "llm_picture3": { "engine": "none", "api_key": "", "base_url": "", "model": "", "_설명": "🖼 그림보고 말하기 3순위 폴백(선택 섹션) — 없거나 'none'이면 공통(llm3) 사용" },
+
+  "azure_speech": {
+    "key": "",
+    "region": "koreacentral",
+    "_설명": "Microsoft Azure Speech(발음평가, 월 5시간 무료). 포털의 KEY 1 + Location"
+  }
+}
