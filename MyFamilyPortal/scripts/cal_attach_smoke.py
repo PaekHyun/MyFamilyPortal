@@ -2,7 +2,7 @@ import io
 import httpx
 from PIL import Image
 
-B = "http://127.0.0.1:8788"
+B = "http://127.0.0.1:8990"
 c = httpx.Client(base_url=B, timeout=20)
 
 # 일정 생성 → 첨부 업로드 → 조회 → 서빙 → 삭제

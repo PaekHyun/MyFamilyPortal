@@ -76,7 +76,7 @@ export function recordDialog() {
 // 마이크 오류 시 상황에 맞는 안내
 function micHint() {
   if (!window.isSecureContext) {
-    return "마이크는 <b>https</b> 또는 <b>127.0.0.1/localhost</b> 에서만 열립니다.<br>서버를 <b>python serve.py https</b> 로 실행하고 <b>https://<IP>:8788</b> 로 접속하세요.";
+    return "마이크는 <b>https</b> 또는 <b>127.0.0.1/localhost</b> 에서만 열립니다.<br>서버를 <b>python serve.py https</b> 로 실행하고 <b>https://<IP>:8990</b> 로 접속하세요.";
   }
   return "주소창의 자물쇠/사이트 설정에서 <b>마이크 허용</b>을 확인하세요.";
 }

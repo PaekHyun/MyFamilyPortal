@@ -1,6 +1,6 @@
 """MyFamilyPortal 포털 서버 진입점.
 
-실행:  python -m app.main   (또는  uvicorn app.main:app --host 127.0.0.1 --port 8788)
+실행:  python -m app.main   (또는  uvicorn app.main:app --host 127.0.0.1 --port 8990)
 
 LAN 전용(roadmap §3). 외부 노출 없음.
 """

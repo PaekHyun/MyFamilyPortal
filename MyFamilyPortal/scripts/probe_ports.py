@@ -1,5 +1,5 @@
 import httpx
-for base in ("http://127.0.0.1:8000", "http://127.0.0.1:8788"):
+for base in ("http://127.0.0.1:8000", "http://127.0.0.1:8990"):
     print("==", base)
     for path in ["/api/v1/health", "/", "/static/"]:
         try:

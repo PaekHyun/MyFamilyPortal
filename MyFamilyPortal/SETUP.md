@@ -33,25 +33,25 @@ pip install -r ../requirements.txt
 
 **① 가장 쉬움 — `run.bat` 더블클릭**
 ```bat
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8788
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8990
 ```
 
 **② 터미널에서 직접**
 ```bash
 cd MyFamilyPortal
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8788
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8990
 ```
 
 **②-b HTTPS(자체 서명) — 모바일에서 접속·녹음할 때 (권장)**
 ```bash
 cd MyFamilyPortal
-python serve.py https          # https://<LAN-IP>:8788 (0.0.0.0 바인딩, 자체 서명 인증서 자동 생성)
+python serve.py https          # https://<LAN-IP>:8990 (0.0.0.0 바인딩, 자체 서명 인증서 자동 생성)
 # 또는
 set PORTAL_SSL=1 && python serve.py
-#   http 로만 쓰려면:  python serve.py            (http://127.0.0.1:8788)
+#   http 로만 쓰려면:  python serve.py            (http://127.0.0.1:8990)
 ```
 - 인증서는 `data/certs/`에 **자동 생성**(cryptography 사용, openssl 불필요). SAN에 localhost·127.0.0.1·이 PC의 LAN IP 포함.
-- 폰에서 `https://192.168.x.x:8788` 접속 → **"안전하지 않음" 경고 → 고급 → 계속** 1회.
+- 폰에서 `https://192.168.x.x:8990` 접속 → **"안전하지 않음" 경고 → 고급 → 계속** 1회.
 - 이 방식이면 **모바일 Chrome의 https 강제 포워딩 문제와 마이크(녹음) 차단이 모두 해결**됩니다.
 - 인증서를 새로 만들려면 `data/certs/` 를 지우고 다시 실행.
 
@@ -62,8 +62,8 @@ python -m app.main
 ```
 
 - ⚠️ `python app/main.py` 처럼 **파일 경로로 직접** 실행하면 상대 import(`from . import ...`) 때문에 실패할 수 있습니다 → 위 ①~③ 중 하나를 사용하세요.
-- 창에 `Uvicorn running on http://127.0.0.1:8788` 이 뜨면 성공.
-- 브라우저에서 **http://127.0.0.1:8788** 접속.
+- 창에 `Uvicorn running on http://127.0.0.1:8990` 이 뜨면 성공.
+- 브라우저에서 **http://127.0.0.1:8990** 접속.
 - 종료: 서버 창에서 **Ctrl+C**.
 
 > 첫 실행 시 `data/portal.db`(SQLite)와 폴더 구조가 **자동 생성**됩니다. 별도 준비 불필요.
@@ -74,29 +74,29 @@ python -m app.main
 | 항목 | 값 | 변경 방법(환경변수) |
 |---|---|---|
 | 호스트 | `127.0.0.1` | `PORTAL_HOST` |
-| 포트 | `8788` | `PORTAL_PORT` |
+| 포트 | `8990` | `PORTAL_PORT` |
 | 외부접속 base | 자동 | `PORTAL_BASE_URL` (QR/딥링크용) |
 
-- 같은 PC: **http://127.0.0.1:8788**
-- 같은 공유기의 폰/태블릿: 미니PC의 **LAN IP** 사용 → `http://192.168.x.x:8788`
+- 같은 PC: **http://127.0.0.1:8990**
+- 같은 공유기의 폰/태블릿: 미니PC의 **LAN IP** 사용 → `http://192.168.x.x:8990`
   - ⚠️ **마이크(음성 일기)는 `127.0.0.1` 또는 https에서만** 허용됩니다. 폰에서 녹음하려면 **HTTPS**(§3 ②-b / §4.1)로 접속하세요.
 
 ### 4.1 LAN(pc·폰·태블릿)에서 접속하려면
 1. 서버를 **0.0.0.0**으로 실행(127.0.0.1은 그 PC에서만 접속됨):
    ```bat
    set PORTAL_HOST=0.0.0.0
-   python -m uvicorn app.main:app --host 0.0.0.0 --port 8788
+   python -m uvicorn app.main:app --host 0.0.0.0 --port 8990
    ```
    또는 **HTTPS로 한번에**(권장) : `python serve.py https`
 2. 이 PC의 IPv4 주소 확인: `ipconfig` → 예: `192.168.0.10`
-3. 다른 기기 브라우저: `http://192.168.0.10:8788` (HTTPS면 `https://...`)
+3. 다른 기기 브라우저: `http://192.168.0.10:8990` (HTTPS면 `https://...`)
 
 > 모바일 Chrome이 `http://` 주소를 **https로 강제**하면 `chrome://settings/security`에서 "항상 보안 연결"을 끄거나, **`python serve.py https`** 로 진짜 HTTPS로 띄우세요. 후자는 **마이크 녹음도 가능**해집니다.
 
 ### 4.2 "안전하지 않음" 경고 없애기 — 인증서를 기기에 신뢰 등록
 자체 서명 인증서는 기본적으로 경고가 뜹니다. `data/certs/server.crt` 를 **각 기기의 신뢰할 수 있는 루트(CA)** 로 설치하면 경고가 사라집니다. (한 번만 하면 됨)
 
-> 인증서 파일: `data/certs/server.crt` (서버 PC에 있음). 또는 서버가 켜져 있으면 브라우저에서 **`https://<LAN-IP>:8788/api/v1/tls/cert`** 를 열어 **바로 내려받을 수 있습니다**(폰에서 설치하기 편함).
+> 인증서 파일: `data/certs/server.crt` (서버 PC에 있음). 또는 서버가 켜져 있으면 브라우저에서 **`https://<LAN-IP>:8990/api/v1/tls/cert`** 를 열어 **바로 내려받을 수 있습니다**(폰에서 설치하기 편함).
 
 **Windows (서버 PC·PC)**
 1. `server.crt` 더블클릭 → **인증서 설치** → 저장 위치 **로컬 컴퓨터**
@@ -116,7 +116,7 @@ python -m app.main
 3. Safari 재실행 → 경고 없음
 
 **내려받기**
-서버가 켜져 있으면 폰·PC 브라우저에서 **`https://<LAN-IP>:8788/api/v1/tls/cert`** 를 열면 인증서 파일(`myfamilyportal.crt`)이 바로 내려받아집니다. 또는 서버 PC의 `data/certs/server.crt` 파일을 직접 복사하세요.
+서버가 켜져 있으면 폰·PC 브라우저에서 **`https://<LAN-IP>:8990/api/v1/tls/cert`** 를 열면 인증서 파일(`myfamilyportal.crt`)이 바로 내려받아집니다. 또는 서버 PC의 `data/certs/server.crt` 파일을 직접 복사하세요.
 
 > IP가 바뀌면(공유기 재할당 등) 인증서의 SAN과 어긋나 경고가 다시날 수 있습니다. `data/certs/` 를 지우고 `python serve.py https` 를 다시 실행하면 새 IP로 재생성됩니다.
 
@@ -124,13 +124,13 @@ python -m app.main
 
 **관리자 PowerShell**에서 사설망으로만 허용(권장):
 ```powershell
-New-NetFirewallRule -DisplayName "MyFamilyPortal 8788" -Direction Inbound `
-  -Protocol TCP -LocalPort 8788 -Action Allow -Profile Private -RemoteAddress LocalSubnet
+New-NetFirewallRule -DisplayName "MyFamilyPortal 8990" -Direction Inbound `
+  -Protocol TCP -LocalPort 8990 -Action Allow -Profile Private -RemoteAddress LocalSubnet
 ```
-- 확인: `Get-NetTCPConnection -LocalPort 8788 -State Listen` → `0.0.0.0:8788` 이어야 LAN 가능
-- 다른 기기에서: `Test-NetConnection 192.168.0.10 -Port 8788` → `TcpTestSucceeded: True`
-- 되돌리기: `Remove-NetFirewallRule -DisplayName "MyFamilyPortal 8788"`
-- GUI: `wf.msc` → 인바운드 규칙 → 새 규칙 → 포트 → TCP 8788 → 허용
+- 확인: `Get-NetTCPConnection -LocalPort 8990 -State Listen` → `0.0.0.0:8990` 이어야 LAN 가능
+- 다른 기기에서: `Test-NetConnection 192.168.0.10 -Port 8990` → `TcpTestSucceeded: True`
+- 되돌리기: `Remove-NetFirewallRule -DisplayName "MyFamilyPortal 8990"`
+- GUI: `wf.msc` → 인바운드 규칙 → 새 규칙 → 포트 → TCP 8990 → 허용
 - ⚠️ `0.0.0.0`는 같은 WiFi의 누구나 접속 가능 → **Private + LocalSubnet** 제한 유지
 
 ---
@@ -176,7 +176,7 @@ MyFamilyPortal/    # 저장소 루트(python serve.py)
 | `python` 인식 안 됨 | Miniforge Prompt에서 실행 / PATH 확인 / `conda activate myfamilyportal` |
 | 실행 시 `ModuleNotFoundError` | `pip install -r ../requirements.txt` 재실행(가상환경 활성 상태에서) |
 | 화면이 안 바뀜 | **강력 새로고침(F5)** — 프론트 캐시 (`index.html`의 `js/main.js?v=` 올림) |
-| 마이크(녹음) 무반응 | 미리보기 창은 마이크 차단 → **http://127.0.0.1:8788** 또는 HTTPS로 직접 열고 "허용" |
+| 마이크(녹음) 무반응 | 미리보기 창은 마이크 차단 → **http://127.0.0.1:8990** 또는 HTTPS로 직접 열고 "허용" |
 | 폰/태블릿에서 안 열림 | 서버를 `--host 0.0.0.0`으로 실행 + §4.3 방화벽 규칙 추가 |
 | "안전하지 않음" 경고 | §4.2 기기별 인증서 신뢰 등록(폰은 `/api/v1/tls/cert` 내려받기) |
 | 폰에서 https로 강제 이동 | 평문 http 대신 **`python serve.py https`** 사용(§3 ②-b) |
@@ -188,8 +188,8 @@ MyFamilyPortal/    # 저장소 루트(python serve.py)
 ---
 
 ## 9. 상태 확인(헬스체크)
-- `http://127.0.0.1:8788/api/health` → `{"ok": true, "version": "..."}`
-- 구글 연결 상태: `http://127.0.0.1:8788/api/v1/calendar/status`
+- `http://127.0.0.1:8990/api/health` → `{"ok": true, "version": "..."}`
+- 구글 연결 상태: `http://127.0.0.1:8990/api/v1/calendar/status`
 
 
 ---

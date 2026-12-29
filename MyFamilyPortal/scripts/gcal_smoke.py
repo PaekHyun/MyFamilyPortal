@@ -1,6 +1,6 @@
 import httpx
 
-B = "http://127.0.0.1:8788"
+B = "http://127.0.0.1:8990"
 c = httpx.Client(base_url=B, timeout=20)
 
 print("status:", c.get("/api/v1/calendar/status").status_code, c.get("/api/v1/calendar/status").json())

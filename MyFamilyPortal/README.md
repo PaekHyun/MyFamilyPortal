@@ -44,11 +44,11 @@ conda create -n myfamilyportal python=3.12 -y
 conda activate myfamilyportal
 cd MyFamilyPortal
 pip install -r ../requirements.txt
-python serve.py                 # http://127.0.0.1:8788
+python serve.py                 # http://127.0.0.1:8990
 # 또는 HTTPS(자체 서명, 폰·마이크용):
-python serve.py https           # https://<LAN-IP>:8788
+python serve.py https           # https://<LAN-IP>:8990
 ```
-→ 브라우저에서 http://127.0.0.1:8788 (자세한 내용은 [SETUP.md](SETUP.md))
+→ 브라우저에서 http://127.0.0.1:8990 (자세한 내용은 [SETUP.md](SETUP.md))
 
 
 > **OCR(따라 읽기)**: GPU/CPU 중 하나만 — `pip install -r ../requirements-ocr-cpu.txt`(CPU) 또는 `-r ../requirements-ocr-gpu.txt`(GPU). ⚠️ **RTX 50 시리즈(5090/5080/5070Ti, sm_120)는 cu129** 인덱스 필수(cu126/cu118은 커널 미지원). 앱은 기본 CPU, GPU는 `PORTAL_OCR_DEVICE=gpu`. 미설치면 OCR 미동작.
@@ -75,19 +75,19 @@ MyFamilyPortal/
 ```bash
 python serve.py https     # 0.0.0.0 바인딩 + 자체 서명 인증서 자동 생성
 ```
-→ 폰에서 `https://<미니PC-LAN-IP>:8788` (경고 시 "고급 → 계속"). **마이크 녹음도 동작**합니다.
+→ 폰에서 `https://<미니PC-LAN-IP>:8990` (경고 시 "고급 → 계속"). **마이크 녹음도 동작**합니다.
 
 수동으로 하려면:
-1. 서버를 **0.0.0.0**으로 실행: `set PORTAL_HOST=0.0.0.0` 후 `python -m uvicorn app.main:app --host 0.0.0.0 --port 8788`
-2. 다른 기기에서 `http://<미니PC-LAN-IP>:8788` 접속
+1. 서버를 **0.0.0.0**으로 실행: `set PORTAL_HOST=0.0.0.0` 후 `python -m uvicorn app.main:app --host 0.0.0.0 --port 8990`
+2. 다른 기기에서 `http://<미니PC-LAN-IP>:8990` 접속
 3. 방화벽이 막으면 **관리자 PowerShell**에서 인바운드 허용:
    ```powershell
-   New-NetFirewallRule -DisplayName "MyFamilyPortal 8788" -Direction Inbound `
-     -Protocol TCP -LocalPort 8788 -Action Allow -Profile Private -RemoteAddress LocalSubnet
+   New-NetFirewallRule -DisplayName "MyFamilyPortal 8990" -Direction Inbound `
+     -Protocol TCP -LocalPort 8990 -Action Allow -Profile Private -RemoteAddress LocalSubnet
    ```
 - ⚠️ 평문 HTTP(`http://`)는 모바일 Chrome이 **https로 강제**하고 **마이크를 차단**합니다 → **`python serve.py https`** 를 사용하세요.
 - 인증서는 `data/certs/`에 자동 생성되며 git에 올라가지 않습니다.
-- **"안전하지 않음" 경고 없애기**: 기기별 인증서 신뢰 등록은 [SETUP.md §4.2](SETUP.md) 참고. 폰에서는 `https://<LAN-IP>:8788/api/v1/tls/cert` 로 인증서를 바로 내려받을 수 있습니다.
+- **"안전하지 않음" 경고 없애기**: 기기별 인증서 신뢰 등록은 [SETUP.md §4.2](SETUP.md) 참고. 폰에서는 `https://<LAN-IP>:8990/api/v1/tls/cert` 로 인증서를 바로 내려받을 수 있습니다.
 
 ## 7. 데이터 보기 — DB 뷰어 (`scripts/db_view.py`)
 
