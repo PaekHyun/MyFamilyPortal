@@ -55,12 +55,35 @@ const baseName = (s) => {
 
 // ── 메인 뷰: 상세(_st.detail)가 있으면 상세, 없으면 목록 ──────────────────────
 export async function viewTrips() {
-  if (_st.detail) { try { return await viewTripDetail(_st.detail); } catch (e) { if (String(e.message).includes("404") || String(e.message).includes("찾을 수 없습니다")) { _st.detail = null; return viewTrips(); } throw e; } }
+  if (_st.detail) { try { return await viewTripDetail(_st.detail); } catch (e) { if (String(e.message).includes("404") || String(e.message).includes("찾을 수 없습니다")) { _st.detail = null; history.replaceState({}, "", "#trips"); return viewTrips(); } throw e; } }
   return viewTripList();
 }
 
+// 목록 → 상세: 히스토리에 항목을 밀어 브라우저 뒤로가기가 목록으로 오게 한다.
+export function openTrip(tid) {
+  _st.detail = tid;
+  history.pushState({ trip: tid }, "", "#trips");
+  viewTrips();
+}
+
+// 상세 → 목록: 히스토리로 돌아가면 popstate가 목록을 복원한다(직접 진입 시 폴백).
+export function backToList() {
+  if (history.state && history.state.trip) history.back();
+  else { _st.detail = null; history.replaceState({}, "", "#trips"); viewTrips(); }
+}
+
+// 뒤로가기/앞으로가기: 해시가 #trips인 채로 상태만 바뀌면 hashchange가 안 오므로 여기서 처리.
+window.addEventListener("popstate", () => {
+  if ((location.hash.slice(1) || "home") !== "trips") return;
+  _st.detail = (history.state && history.state.trip) || null;
+  viewTrips();
+});
+
 // 홈(모듈 1) 위젯에서 여행 상세로 이동 — 해시 전환 전 상세 상태를 심는다.
-export function gotoTrip(tid) { _st.detail = tid; location.hash = "trips"; }
+export function gotoTrip(tid) {
+  if ((location.hash.slice(1) || "home") === "trips") openTrip(tid);
+  else { _st.detail = tid; location.hash = "trips"; }
+}
 
 // ── 여행 목록 ──────────────────────────────
 async function viewTripList() {
@@ -171,7 +194,7 @@ async function viewTripList() {
   if (!trips.length) list.innerHTML = `<div class="card muted">${_st.q || _st.filter !== "all" ? "조건에 맞는 여행이 없어요." : "아직 여행 기록이 없어요 — 오른쪽 위 '+ 새 여행'으로 추가해 보세요."}</div>`;
   if (_st.view === "timeline" && trips.length) {
     // 타임라인: 연도별 그룹 + 수직 축. 다가올 여행(dday D-)은 맨 위 '예정' 섹션.
-    const go = (tid) => { _st.detail = tid; viewTrips(); };
+    const go = (tid) => openTrip(tid);
     const item = (t) => `<div class="tp-tl-item" data-tid="${t.id}" style="cursor:pointer">
       ${t.cover_photo_id ? `<img class="tp-tl-img" src="${API}/trips/photos/${t.cover_photo_id}?thumb=1" loading="lazy" alt="" />` : `<div class="tp-tl-img" style="display:flex;align-items:center;justify-content:center;font-size:26px">${t.trip_type === "overseas" ? "✈️" : "🏝️"}</div>`}
       <div style="min-width:0">
@@ -203,7 +226,7 @@ async function viewTripList() {
       <div class="muted" style="margin-top:6px">
         ${[t.transport, t.lodging, won(t.total_cost), t.photo_count ? `📷 ${t.photo_count}` : ""].filter(Boolean).join(" · ") || "기록 없음"}
       </div></div>`);
-    card.onclick = () => { _st.detail = t.id; viewTrips(); };
+    card.onclick = () => openTrip(t.id);
     list.appendChild(card);
   }
   }
@@ -565,12 +588,12 @@ async function viewTripDetail(tid) {
       ["title", "amount", "date"].forEach((k) => { const elx = v.querySelector(`[data-cost-${k}]`); if (elx) elx.value = ""; });
     } catch (e) { alert("추가 실패: " + (e.message || e)); }
   };
-  $("#tpBack").onclick = () => { _st.detail = null; viewTrips(); };
+  $("#tpBack").onclick = () => backToList();
   $("#tpEdit").onclick = () => openTripDialog(t);
   $("#tpDel").onclick = async () => {
     if (!confirm(`'${t.title}' 여행과 일정·사진을 삭제할까요? (복구할 수 없어요)`)) return;
     try { await del(`/trips/${tid}`); } catch (e) { alert("삭제 실패: " + (e.message || e)); return; }
-    _st.detail = null; viewTrips();
+    backToList();
   };
   $("#tpActAdd").onclick = () => openActDialog(tid, null, days.length ? days[days.length - 1] : null);
   $("#tpPdf").onclick = async () => {
@@ -843,7 +866,7 @@ function openTripDialog(t) {
     if (!payload.start_date) { msg.textContent = "시작 날짜를 입력하세요."; return; }
     msg.textContent = "";
     try {
-      if (isNew) { const r = await post("/trips", payload); _st.detail = r.id; }
+      if (isNew) { const r = await post("/trips", payload); close(); return openTrip(r.id); }
       else { await patch(`/trips/${t.id}`, payload); }
       close(); viewTrips();
     } catch (e) { msg.textContent = "저장 실패: " + (e.message || e); }
