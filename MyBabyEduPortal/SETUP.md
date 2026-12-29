@@ -19,9 +19,9 @@ conda create -n myfamilyportal python=3.12 -y
 conda activate myfamilyportal
 
 cd MyFamilyPortal
-pip install -r requirements.txt
+pip install -r ../requirements.txt
 ```
-- `requirements.txt` = 필수 패키지(fastapi, uvicorn, python-multipart, pillow, reportlab, httpx) + 아이일기 자동크롭용(opencv-python, numpy)
+- `../requirements.txt` = 필수 패키지(fastapi, uvicorn, python-multipart, pillow, reportlab, httpx) + 아이일기 자동크롭용(opencv-python, numpy)
 - conda로 설치해도 됩니다:
   `conda install fastapi uvicorn httpx pillow reportlab python-multipart`
   (opencv·numpy는 `conda install -c conda-forge opencv numpy` 권장)
@@ -174,7 +174,7 @@ MyFamilyPortal/    # 저장소 루트(python serve.py)
 | 증상 | 조치 |
 |---|---|
 | `python` 인식 안 됨 | Miniforge Prompt에서 실행 / PATH 확인 / `conda activate myfamilyportal` |
-| 실행 시 `ModuleNotFoundError` | `pip install -r requirements.txt` 재실행(가상환경 활성 상태에서) |
+| 실행 시 `ModuleNotFoundError` | `pip install -r ../requirements.txt` 재실행(가상환경 활성 상태에서) |
 | 화면이 안 바뀜 | **강력 새로고침(F5)** — 프론트 캐시 (`index.html`의 `js/main.js?v=` 올림) |
 | 마이크(녹음) 무반응 | 미리보기 창은 마이크 차단 → **http://127.0.0.1:8788** 또는 HTTPS로 직접 열고 "허용" |
 | 폰/태블릿에서 안 열림 | 서버를 `--host 0.0.0.0`으로 실행 + §4.3 방화벽 규칙 추가 |
@@ -200,7 +200,7 @@ MyFamilyPortal/    # 저장소 루트(python serve.py)
 
 ### 10.1 필요한 것 — AI 모서리 검출(DocAligner) + OpenCV
 크롭은 두 단계로 동작합니다: **모서리 4개 검출 = DocAligner(AI·ONNX)** → **원근 보정·자르기 = OpenCV**.
-둘 다 `requirements.txt`에 포함되어 있어 `pip install -r requirements.txt` 로 함께 설치됩니다.
+둘 다 `../requirements.txt`에 포함되어 있어 `pip install -r ../requirements.txt` 로 함께 설치됩니다.
 - `opencv-python`(`>=4.12,<5` 고정 — 아래 주석 참고), `numpy` — 원근 보정(반드시 필요)
 - `docaligner-docsaid`, `onnxruntime` — AI 모서리 검출(정확도 높음)
 
@@ -278,7 +278,7 @@ python -c "import azure.cognitiveservices.speech; print('OK')"    # 설치 확�
 - **PaddleOCR 전용**. GPU/CPU 중 **하나만** 설치합니다(런타임 전환 불가, 동시 설치 불가).
 - **CPU만 쓸 경우**
   ```powershell
-  pip install -r requirements-ocr-cpu.txt          # paddlepaddle==3.3.1 + paddleocr==3.7.0
+  pip install -r ../requirements-ocr-cpu.txt          # paddlepaddle==3.3.1 + paddleocr==3.7.0
   ```
   - 정확도는 GPU와 동일. 페이지당 2~8초.
   - **AMD(라이젠 등)·Intel 내장 그래픽은 CUDA가 아니어서 Paddle GPU 빌드를 쓸 수 없습니다** → CPU로. (예: Ryzen 7640HS + Radeon 760M → CPU)
@@ -302,7 +302,7 @@ python -c "import azure.cognitiveservices.speech; print('OK')"    # 설치 확�
      ```powershell
      pip install paddleocr==3.7.0
      ```
-     (또는 위 두 단계를 `pip install -r requirements-ocr-gpu.txt` 한 번으로 — 단, 파일 안 `--extra-index-url` 의 **cu번호를 내 GPU 세대에 맞게** 수정)
+     (또는 위 두 단계를 `pip install -r ../requirements-ocr-gpu.txt` 한 번으로 — 단, 파일 안 `--extra-index-url` 의 **cu번호를 내 GPU 세대에 맞게** 수정)
   4. **GPU 인식 확인 — `works well on 1 GPU` 가 나와야 정상**:
      ```powershell
      python -c "import paddle; paddle.utils.run_check()"

@@ -43,7 +43,7 @@
 conda create -n myfamilyportal python=3.12 -y
 conda activate myfamilyportal
 cd MyFamilyPortal
-pip install -r requirements.txt
+pip install -r ../requirements.txt
 python serve.py                 # http://127.0.0.1:8788
 # 또는 HTTPS(자체 서명, 폰·마이크용):
 python serve.py https           # https://<LAN-IP>:8788
@@ -51,7 +51,7 @@ python serve.py https           # https://<LAN-IP>:8788
 → 브라우저에서 http://127.0.0.1:8788 (자세한 내용은 [SETUP.md](SETUP.md))
 
 
-> **OCR(따라 읽기)**: GPU/CPU 중 하나만 — `pip install -r requirements-ocr-cpu.txt`(CPU) 또는 `-r requirements-ocr-gpu.txt`(GPU). ⚠️ **RTX 50 시리즈(5090/5080/5070Ti, sm_120)는 cu129** 인덱스 필수(cu126/cu118은 커널 미지원). 앱은 기본 CPU, GPU는 `PORTAL_OCR_DEVICE=gpu`. 미설치면 OCR 미동작.
+> **OCR(따라 읽기)**: GPU/CPU 중 하나만 — `pip install -r ../requirements-ocr-cpu.txt`(CPU) 또는 `-r ../requirements-ocr-gpu.txt`(GPU). ⚠️ **RTX 50 시리즈(5090/5080/5070Ti, sm_120)는 cu129** 인덱스 필수(cu126/cu118은 커널 미지원). 앱은 기본 CPU, GPU는 `PORTAL_OCR_DEVICE=gpu`. 미설치면 OCR 미동작.
 
 > **발음평가(Azure Speech, 선택)**: `pip install azure-cognitiveservices-speech` — 영어 학습 녹음·채점이 Azure PA 실채점(4차원+종합+단어별 음소)으로 동작합니다. 미설치면 Groq Whisper STT "참조 점수"로 자동 폴백(Groq 키 필요). 설치·키 설정 상세는 [SETUP.md §12](SETUP.md).
 
