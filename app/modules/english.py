@@ -863,9 +863,9 @@ def _groq_stt_cfg(scope: str = "read") -> dict | None:
     return None
 
 
-def _stt_whisper(wav_path: str) -> tuple:
+def _stt_whisper(wav_path: str, scope: str = "read") -> tuple:
     """Groq Whisper STT — (인식 텍스트|None, 오류사유)."""
-    cfg = _groq_stt_cfg()
+    cfg = _groq_stt_cfg(scope)
     if not cfg:
         return None, "Groq 키 없음 — STT 폴백 불가"
     try:
