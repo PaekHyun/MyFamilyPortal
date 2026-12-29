@@ -61,6 +61,7 @@ def __getattr__(name: str):
 # 서버 (LAN 전용 — 외부 노출 안 함, roadmap §3)
 HOST = os.environ.get("PORTAL_HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORTAL_PORT", "8788"))
+APP_SLUG = os.environ.get("PORTAL_APP_SLUG", "MyFamilyPortal")  # NAS 저장소 분리(<루트>/<슬러그>/files)
 
 # HTTPS(자체 서명) 사용 여부 — PORTAL_SSL=1 이면 켠다(모바일 마이크 대응)
 SSL_ENABLED = os.environ.get("PORTAL_SSL", "0") == "1"

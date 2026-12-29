@@ -4,7 +4,7 @@ import { $, api, post, del, el, esc, lhOf, today, view } from "./core.js";
 let _setTab = "general";
 const SET_MODULES = [
   ["general", "일반"], ["calendar", "캘린더"], ["kid", "아이 일기"], ["parents", "부모 일기"],
-  ["progress", "성장"], ["english", "영어"], ["board", "게시판"], ["notes", "노트"], ["trips", "여행"], ["storage", "저장소"],
+["board", "게시판"], ["notes", "노트"], ["trips", "여행"], ["storage", "저장소"],
 ];
 // 이모지 모음 — 클릭하면 아래 입력창에 넣어요(입력창에서는 복사·붙여넣기도 가능)
 const EMOJI_PALETTE = ("👨 👩 🧑 👶 👦 👧 🧒 👪 🤱 👴 👵 🦸 🧚 🎀 🐶 🐱 🐰 🦊 🐻 🐼 🐨 🦁 🐷 🐮 🐸 🐵 " +

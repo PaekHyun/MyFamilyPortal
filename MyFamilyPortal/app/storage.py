@@ -173,7 +173,7 @@ def apply() -> dict:
         return {"active": False, "root": str(root),
                 "error": f"{type(err).__name__}: {str(err)[:140]} — NAS 접속 확인(서버 켜짐·공유 폴더·자격증명)"}
     try:
-        files = root / "files"
+        files = root / config.APP_SLUG / "files"
         files.mkdir(parents=True, exist_ok=True)
         for sub in config.FILES_SUBDIRS:
             (files / sub).mkdir(parents=True, exist_ok=True)

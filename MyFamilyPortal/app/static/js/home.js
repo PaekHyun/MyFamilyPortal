@@ -10,7 +10,6 @@ export async function viewHome() {
   const ki = d.diary_kid.map((x) => `<li>${esc(x.diary_date)} ${esc(x.title || "")}</li>`).join("") || `<li class="muted">없음</li>`;
   const pa = d.diary_parents.map((x) => `<li>${esc(x.diary_date)} ${esc(x.author)} ${esc(x.title || "")}</li>`).join("") || `<li class="muted">없음</li>`;
   const bd = d.board.map((x) => `<li>${esc(x.author)} ${esc((x.body || "").slice(0, 50))}</li>`).join("") || `<li class="muted">없음</li>`;
-  const gm = d.gamification.map((g) => `<li>Lv.${g.level} · ${g.points}pt</li>`).join("") || `<li class="muted">기록 없음</li>`;
   v.innerHTML = `
     <div class="card" style="margin-bottom:16px">
       <div class="big">${esc(d.today)}</div>
@@ -23,7 +22,6 @@ export async function viewHome() {
       <div class="card"><h3>아이 일기</h3><ul>${ki}</ul></div>
       <div class="card"><h3>부모 일기</h3><ul>${pa}</ul></div>
       <div class="card"><h3>가족 게시판</h3><ul>${bd}</ul></div>
-      <div class="card"><h3>영어 진행</h3><ul>${gm}</ul></div>
     </div>
     <div class="card" style="margin-top:16px" id="hmTrips">
       <div class="row" style="justify-content:space-between">
