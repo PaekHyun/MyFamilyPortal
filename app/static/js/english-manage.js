@@ -18,6 +18,7 @@ let ENMSEL = {};           // 일괄 재처리: 체크박스 선택된 페이지
 let ENMSER = null;         // 페이지 카드: 선택된 시리즈 id(캐스케이드 선택 기억 — 재렌더에도 유지)
 let ENMPBOOK = null;       // 페이지 카드: 선택된 책 id
 let selPage = null;        // 트리에서 선택한 페이지(id) — 텍스트 수정 대상(재실행에도 유지)
+let ENMMOVE = null;        // 이동 폼을 펼친 페이지 id — ⇄ 누르면 이 페이지 아래에 책 선택 행이 뜬다
 
 export async function enManage() {
   const kind = ENMANKIND;                       // read | picture
@@ -161,6 +162,7 @@ export async function enManage() {
     const ser = (await api(`/english/series?kind=${kind}`)).series.slice().sort((x, y) => (x.name || "").localeCompare(y.name || ""));
     const bks = (await api(`/english/books?kind=${kind}`)).books.slice().sort((x, y) => (x.name || "").localeCompare(y.name || ""));
     const rows = [];
+    const serById = {}; ser.forEach((s2) => { serById[s2.id] = s2.name; });
     for (const s2 of ser) {
       const sBooks = bks.filter((bk) => bk.series_id === s2.id);
       const open = ENMTREE["s" + s2.id] === true;
@@ -196,7 +198,15 @@ export async function enManage() {
             <button class="ghost" data-tsel="${pg.id}" style="padding:1px 4px;font-size:13px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(pg.orig_name || ("p" + (pg.page_no || "")))}">${esc(pg.orig_name || ("p" + (pg.page_no || "")))}</button>
             <span title="OCR/원문: ${esc(en.slice(0, 200))}" style="font-size:12px;color:${en ? "var(--muted,#888)" : "var(--warn)"};max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${en ? esc(en.slice(0, 46)) : "(OCR 없음)"}</span>
             ${badges}
+            <button class="ghost" data-movepg="${pg.id}" style="padding:1px 4px" title="다른 책으로 이동">⇄</button>
             <button class="ghost" data-dpage="${pg.id}" style="padding:1px 4px;color:var(--warn)">✕</button></div>`);
+          if (ENMMOVE === pg.id) {
+            const others = bks.filter((b2) => b2.id !== bk.id);
+            rows.push(`<div style="margin-left:30px;padding:2px 0 4px">
+              <select id="enMoveSel" style="max-width:220px">${others.map((b2) => `<option value="${b2.id}">${esc((serById[b2.series_id] || "") + (serById[b2.series_id] ? " / " : "") + b2.name)}</option>`).join("") || "<option value=''>다른 책이 없어요</option>"}</select>
+              <button class="primary" data-domove="${pg.id}" style="padding:1px 8px" ${others.length ? "" : "disabled"}>이동</button>
+              <button class="ghost" data-movepg="${pg.id}" style="padding:1px 4px">취소</button></div>`);
+          }
           if (isPic && on) {
             const lv = (await api(`/english/pages/${pg.id}/levels`)).levels || [];
             const byL = {}; lv.forEach((x) => byL[x.level] = x);
@@ -249,6 +259,20 @@ export async function enManage() {
       if (!confirm("이 책과 페이지를 삭제할까요?")) return;
       await api(`/english/books/${x.dataset.dbook}`, { method: "DELETE" }).catch(() => {});
       selPage = null; renderBookPages(); renderTree();
+    });
+    box.querySelectorAll("[data-movepg]").forEach((x) => x.onclick = () => {
+      const id = parseInt(x.dataset.movepg, 10);
+      ENMMOVE = ENMMOVE === id ? null : id;   // 다시 누르면 취소
+      renderTree();
+    });
+    box.querySelectorAll("[data-domove]").forEach((x) => x.onclick = async () => {
+      const sel = box.querySelector("#enMoveSel");
+      const target = sel ? parseInt(sel.value, 10) : NaN;
+      if (!target) return;
+      try {
+        await patch(`/english/pages/${x.dataset.domove}`, { book_id: target });
+      } catch (e) { alert("이동 실패: " + (e.message || e)); return; }
+      ENMMOVE = null; renderBookPages(); renderTree();
     });
     box.querySelectorAll("[data-dpage]").forEach((x) => x.onclick = async () => {
       if (!confirm("이 페이지를 삭제할까요?")) return;

@@ -687,8 +687,23 @@ def delete_page(pid: int):
 
 @router.patch("/pages/{pid}")
 def update_page(pid: int, payload: dict):
+    # 책 이동: 대상 책이 있어야 하고, 책 종류(kind)와 페이지 종류가 같아야 한다
+    if "book_id" in payload:
+        try:
+            target = int(payload["book_id"])
+        except (TypeError, ValueError):
+            raise HTTPException(400, "book_id가 올바르지 않아요")
+        pg = db.query_one("SELECT kind FROM english_pages WHERE id=?", (pid,))
+        bk = db.query_one("SELECT kind FROM english_books WHERE id=?", (target,))
+        if not pg:
+            raise HTTPException(404, "페이지를 찾을 수 없어요")
+        if not bk:
+            raise HTTPException(400, "대상 책을 찾을 수 없어요")
+        if (bk["kind"] or "read") != (pg["kind"] or "read"):
+            raise HTTPException(400, "다른 종류(따라 읽기/그림 보고 말하기)의 책으로는 옮길 수 없어요")
+        payload = dict(payload); payload["book_id"] = target
     sets, params = [], []
-    for f in ["ocr_text", "translation", "page_no"]:
+    for f in ["ocr_text", "translation", "page_no", "book_id"]:
         if f in payload:
             sets.append(f"{f} = ?"); params.append(payload[f])
     if sets:
