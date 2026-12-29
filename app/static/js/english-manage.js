@@ -131,7 +131,7 @@ export async function enManage() {
 여러 장 선택 시 <b>파일명 순서</b>대로 추가됩니다.${isPic ? ` 체크하면 업로드 직후 <b>1~${picN()}단계 AI 설명</b>을 만들어 저장합니다.` : " 체크하면 업로드 직후 <b>OCR(영어 추출) → 번역 → TTS</b>를 자동 실행합니다."}<br>첫 업로드의 OCR은 모델 로딩(최초 실행 시 다운로드)으로 수 분 걸릴 수 있어요. 처리 중에도 서버는 다른 요청에 정상 응답하며, 진행 상태에 경과 시간이 표시됩니다. 오래 걸리면 서버 콘솔의 <b>[proc]/[ocr]/[tts]</b> 로그로 단계를 확인하세요.</div>
       <div id="enPStatus" class="muted" style="margin-top:4px"></div>
       <div style="margin-top:8px">${pgs.map((pg) => `<div class="row" style="align-items:center;padding:2px 0">
-        <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:44px;height:44px;object-fit:cover;border-radius:6px" onerror="this.style.visibility='hidden'">
+        <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:44px;height:44px;object-fit:cover;border-radius:6px" onerror="this.onerror=null;this.src+='&_r='+Date.now()">
         <span>${esc(pg.orig_name || pg.text_en || pg.ocr_text || ("페이지 " + pg.page_no))}</span>
         ${!isPic ? `<span class="muted" style="margin-left:6px">${pg.ocr_text ? esc(pg.ocr_text.slice(0, 40)) : "(텍스트 없음)"}</span>` : ""}</div>`).join("") || "<div class='muted'>페이지 없음</div>"}</div>`;
     $("#enPSeries").onchange = (ev) => { ENMSER = parseInt(ev.target.value, 10); ENMPBOOK = null; const bs = $("#enBookSeries"); if (bs) bs.value = ev.target.value; renderBookPages(); };
@@ -197,7 +197,7 @@ export async function enManage() {
               `<span title="말하기(mp3)">🔊</span>${badge(hasTts, "말하기")}`;
           rows.push(`<div style="margin-left:30px;display:flex;align-items:center;gap:6px;padding:2px 0;${on ? "background:var(--accent-soft);border-radius:6px" : ""}">
             <input type="checkbox" data-ssel="${pg.id}" style="width:auto;margin:0;padding:3px;flex:none" title="일괄 처리 선택" ${ENMSEL[pg.id] ? "checked" : ""}>
-            <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:34px;height:26px;object-fit:cover;border-radius:4px" onerror="this.style.visibility='hidden'">
+            <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:34px;height:26px;object-fit:cover;border-radius:4px" onerror="this.onerror=null;this.src+='&_r='+Date.now()">
             <button class="ghost" data-tsel="${pg.id}" style="padding:1px 4px;font-size:13px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(pg.orig_name || ("p" + (pg.page_no || "")))}">${esc(pg.orig_name || ("p" + (pg.page_no || "")))}</button>
             <span title="OCR/원문: ${esc(en.slice(0, 200))}" style="font-size:12px;color:${en ? "var(--muted,#888)" : "var(--warn)"};max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${en ? esc(en.slice(0, 46)) : "(OCR 없음)"}</span>
             ${badges}
@@ -282,7 +282,12 @@ export async function enManage() {
       try {
         await patch(`/english/pages/${x.dataset.domove}`, { book_id: target });
       } catch (e) { alert("이동 실패: " + (e.message || e)); return; }
-      ENMMOVE = null; renderBookPages(); renderTree();
+      ENMMOVE = null;
+      // 이동한 책을 바로 선택해 페이지 카드에 미리보기까지 보이도록 한다(원본 책이 비어 보이던 문제 방지).
+      const tb = (await api(`/english/books?kind=${kind}`).catch(() => ({ books: [] }))).books || [];
+      const tbook = tb.find((b2) => b2.id === target);
+      if (tbook) { ENMPBOOK = target; ENMSER = tbook.series_id; }
+      await renderBookPages(target); await renderTree();
     });
     box.querySelectorAll("[data-dpage]").forEach((x) => x.onclick = async () => {
       if (!confirm("이 페이지를 삭제할까요?")) return;
@@ -324,7 +329,11 @@ export async function enManage() {
       try {
         const r = await post("/english/pages/move", { page_ids: ids, book_id: target });
         ENMSEL = {};   // 이동한 페이지 선택 해제
-        await renderBookPages(); await renderTree();
+        // 이동한 책을 바로 선택해 미리보기가 보이도록 한다.
+        const tb = (await api(`/english/books?kind=${kind}`).catch(() => ({ books: [] }))).books || [];
+        const tbook = tb.find((b2) => b2.id === target);
+        if (tbook) { ENMPBOOK = target; ENMSER = tbook.series_id; }
+        await renderBookPages(target); await renderTree();
         const m2 = box.querySelector("#enMoveAllMsg");
         if (m2) m2.textContent = `${r.moved ?? ids.length}장 이동했어요.`;
       } catch (e) { if (msg) msg.textContent = "이동 실패: " + (e.message || e); }
