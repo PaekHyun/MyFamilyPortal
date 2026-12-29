@@ -29,7 +29,7 @@ def dday_info(date_str: str, recurring: bool, today: "date | None" = None) -> di
       세어 다시 'D-{n}'(예: 다음날 D-365). 항상 다음 기념일까지 카운트다운.
     - 1회성: 미래면 'D-{n}', 과거면 지난 날수만큼 'D+{n}'(예: 태어난 날 D+2351).
     """
-    from datetime import date as _date, timedelta as _td
+    from datetime import date as _date
     today = today or _date.today()
     try:
         base = _date.fromisoformat((date_str or "")[:10])

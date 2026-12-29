@@ -73,8 +73,7 @@ def _try_crop(data: bytes) -> bytes | None:
         import cv2  # noqa: F401
         import numpy as np  # noqa: F401
         from perspective_crop import find_book_corners, load_image, warp_book  # type: ignore
-        import io
-        import tempfile
+            import tempfile
 
         with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tf:
             tf.write(data)

@@ -10,7 +10,6 @@ Douglas-Peucker 단순화 + 적도 중심 투영(equirectangular)으로 경량 S
 """
 from __future__ import annotations
 
-import io
 import json
 import math
 import urllib.request

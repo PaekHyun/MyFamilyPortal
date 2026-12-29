@@ -10,11 +10,9 @@ import difflib
 import json
 import os
 import re
-import uuid
 
 import httpx
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
 
 from .. import config, db, llm, ocr, pa, utils
 from . import settings
@@ -163,7 +161,7 @@ def rename_series(sid: int, payload: dict):
 
 
 from .english_tts import (  # noqa: F401  (재export — tts_regen·기존 호출부 호환)
-    TTS_SPEEDS, _TTS_TIMEOUT, _delete_audio_family, _regen_tts, _tts_edge_sync,
+    TTS_SPEEDS, _delete_audio_family, _regen_tts, _tts_edge_sync,
     _tts_rate_for, _tts_variant_sync, _tts_voice_name, _variant_rel,
 )
 

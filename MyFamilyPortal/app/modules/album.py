@@ -8,10 +8,8 @@ from __future__ import annotations
 import io
 import os
 import textwrap
-import uuid
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse
 
 from .. import config, db, utils
 

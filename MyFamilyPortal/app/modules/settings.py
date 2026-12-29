@@ -11,7 +11,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, HTTPException
 
-from .. import config, db, gcal, llm, ocr, storage
+from .. import config, db, gcal, llm, storage
 
 router = APIRouter(prefix="/api/v1/settings", tags=["settings"])
 
