@@ -46,8 +46,8 @@ export async function enContest() {
         <select id="ctlScript" ${mine.length ? "" : "disabled"}>${mine.map((s) => `<option value="${s.id}" ${s.id === CTL_SCRIPT ? "selected" : ""}>${esc(s.level || "수준 없음")} · ${esc((s.script_en || "").slice(0, 30))}…</option>`).join("") || '<option value="">대본이 없어요</option>'}</select>
       </div>
       ${script ? `<div style="margin-top:12px">
-        <label class="tag"><input type="checkbox" id="ctlMask" ${CTL_MASK ? "checked" : ""} style="width:auto"> 대본 가리기(외운 상태로 연습)</label>
-        <div style="margin-top:8px;font-size:20px;line-height:1.8;${CTL_MASK ? "filter:blur(7px);user-select:none" : ""}">${esc(script.script_en)}</div>
+        <div class="row" style="align-items:center;gap:6px"><button type="button" id="ctlMaskBtn" class="${CTL_MASK ? "active" : ""}" style="padding:2px 10px" aria-pressed="${CTL_MASK}">${CTL_MASK ? "☑" : "☐"} 대본 가리기(외운 상태로 연습)</button></div>
+        <div id="ctlScriptText" style="margin-top:8px;font-size:20px;line-height:1.8;${CTL_MASK ? "filter:blur(7px);user-select:none" : ""}">${esc(script.script_en)}</div>
         ${script.script_ko ? `<div class="muted" style="margin-top:6px;line-height:1.7">${esc(script.script_ko)}</div>` : ""}
       </div>` : '<div class="muted" style="margin-top:10px">이 참여자의 대본이 없습니다 — 자료관리에서 만들어 주세요.</div>'}
       ${script ? `<hr style="border:0;border-top:1px dashed var(--line);margin:14px 0">
@@ -73,7 +73,16 @@ export async function enContest() {
   $("#ctlTopic").onchange = (e) => { CTL_TOPIC = parseInt(e.target.value, 10); CTL_SCRIPT = null; enContest(); };
   $("#ctlPart").onchange = (e) => { CTL_PART = e.target.value; CTL_SCRIPT = null; enContest(); };
   const scSel = $("#ctlScript"); if (scSel) scSel.onchange = (e) => { CTL_SCRIPT = parseInt(e.target.value, 10); enContest(); };
-  const mk = $("#ctlMask"); if (mk) mk.onchange = (e) => { CTL_MASK = e.checked; enContest(); };
+  const mk = $("#ctlMaskBtn");
+  if (mk) mk.onclick = () => {
+    // 버튼 토글(체크박스+라벨 조합의 이중 발동 방지) — 제자리에서만 가림
+    CTL_MASK = !CTL_MASK;
+    mk.classList.toggle("active", CTL_MASK);
+    mk.setAttribute("aria-pressed", String(CTL_MASK));
+    mk.firstChild.textContent = (CTL_MASK ? "☑" : "☐") + " ";
+    const d = $("#ctlScriptText");
+    if (d) { d.style.filter = CTL_MASK ? "blur(7px)" : ""; d.style.userSelect = CTL_MASK ? "none" : ""; }
+  };
   const recBtn = $("#ctlRec");
   if (recBtn) recBtn.onclick = () => { _rec ? _stopRec() : _startRec(); };
   const ea = $("#ctlEvalAll");
@@ -103,7 +112,10 @@ async function _startRec() {
   try { stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true }); }
   catch (e) { return alert("카메라/마이크 권한이 필요합니다: " + (e.message || e)); }
   const wrap = $("#ctlPreviewWrap");
-  wrap.innerHTML = `<video id="ctlPrev" autoplay muted playsinline style="width:100%;max-width:420px;border-radius:8px"></video>`;
+  wrap.innerHTML = `<div style="display:inline-block;border:2px solid var(--warn);border-radius:10px;padding:6px;background:#000">
+      <div style="color:#fff;font-size:13px;margin-bottom:4px">🔴 촬영 중 <span id="ctlRecTime">0:00</span></div>
+      <video id="ctlPrev" autoplay muted playsinline style="width:100%;max-width:400px;border-radius:8px;display:block"></video>
+    </div>`;
   $("#ctlPrev").srcObject = stream;
   const mime = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"].find((m) => MediaRecorder.isTypeSupported(m)) || "";
   const mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
@@ -119,12 +131,18 @@ async function _startRec() {
   proc.onaudioprocess = (e) => audioChunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
   src.connect(proc); proc.connect(sink); sink.connect(actx.destination);
   _rec = { stream, mediaRec: mr, chunks, actx, proc, src, sink, audioChunks, t0: Date.now() };
+  _rec.timer = setInterval(() => {
+    const el2 = $("#ctlRecTime"); if (!el2) return clearInterval(_rec.timer);
+    const s = Math.floor((Date.now() - _rec.t0) / 1000);
+    el2.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }, 500);
   $("#ctlRec").textContent = "⏹ 정지 · 저장";
   $("#ctlRecMsg").textContent = "촬영 중… 대본을 말하고 정지하면 저장됩니다.";
 }
 
 async function _stopRec() {
   const r = _rec; if (!r) return; _rec = null;
+  clearInterval(r.timer);
   r.mediaRec.stop();
   const videoBlob = await new Promise((res) => { r.mediaRec.onstop = () => res(new Blob(r.chunks, { type: r.mediaRec.mimeType || "video/webm" })); });
   const wavBlob = _encodeWav(r.audioChunks, r.actx.sampleRate);
