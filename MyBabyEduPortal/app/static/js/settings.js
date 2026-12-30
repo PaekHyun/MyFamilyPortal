@@ -3,7 +3,7 @@ import { $, api, post, del, el, esc, lhOf, today, view } from "./core.js";
 
 let _setTab = "english";
 const SET_MODULES = [
-  ["english", "영어"], ["progress", "성장"],
+  ["general", "일반"], ["english", "영어"], ["progress", "성장"], ["storage", "저장소"],
 ];
 // 이모지 모음 — 클릭하면 아래 입력창에 넣어요(입력창에서는 복사·붙여넣기도 가능)
 const EMOJI_PALETTE = ("👨 👩 🧑 👶 👦 👧 🧒 👪 🤱 👴 👵 🦸 🧚 🎀 🐶 🐱 🐰 🦊 🐻 🐼 🐨 🦁 🐷 🐮 🐸 🐵 " +
@@ -49,7 +49,7 @@ export async function viewSettings() {
     $("#setExport").onclick = async () => {
       try {
         const d = await api("/settings/export");
-        const fname = `myfamilyportal-settings-${today()}.json`;
+        const fname = `mybabyeduportal-settings-${today()}.json`;
         const blob = new Blob([JSON.stringify(d, null, 2)], { type: "application/json" });
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);

@@ -87,7 +87,6 @@ export async function viewCalendar() {
 
   // 선택한 날짜의 일정(오른쪽 패널)
   const dayEvs = evs.filter((e) => coversDate(e, sel));
-  const dayKds = kds.filter((k) => k.date === sel || (k.recurring && (k.date || "").slice(5) === sel.slice(5)));
   const sp = sel.split("-");
   const dowName = ["일", "월", "화", "수", "목", "금", "토"][new Date(sel + "T00:00").getDay()];
   const dayRows = dayEvs.map((e) => `<li data-ev="${esc(e.id)}" style="cursor:pointer">
@@ -96,8 +95,6 @@ export async function viewCalendar() {
       ${e.location ? `<span class="tag">· ${esc(e.location)}</span>` : ""}
       ${(e.attachments && e.attachments.length) ? `📎${e.attachments.length}` : ""}
     </li>`).join("") || `<li class="muted">일정 없음</li>`;
-  const dayKdRows = dayKds.map((k) => `<li>🎉 <b>${esc(k.label)}</b> <span class="tag">${esc(k.dday || "")}</span></li>`).join("");
-  const krows = kds.map((k) => `<li>${esc(k.date)} <b>${esc(k.label)}</b> <span class="tag">${esc(k.dday || "")}</span>${k.recurring ? ' <span class="tag">매년</span>' : ""} <button class="ghost" data-kddel="${k.id}">x</button></li>`).join("") || `<li class="muted">없음</li>`;
 
   v.innerHTML = `
     <div class="cal-bar">
@@ -127,19 +124,6 @@ export async function viewCalendar() {
             <button class="primary" id="calAddBtn">+ 일정</button>
           </div>
           <ul style="margin-top:10px">${dayRows}</ul>
-          ${dayKdRows ? `<ul>${dayKdRows}</ul>` : ""}
-        </div>
-        <div class="card">
-          <h3>기념일 · D-Day</h3>
-          <ul>${krows}</ul>
-          <div class="row" style="margin-top:10px">
-            <input class="grow" id="kdLabel" placeholder="기념일 이름" />
-            <input id="kdY" inputmode="numeric" placeholder="년" maxlength="4" style="flex:0 0 72px;text-align:center" />
-            <input id="kdM" inputmode="numeric" placeholder="월" maxlength="2" style="flex:0 0 52px;text-align:center" />
-            <input id="kdD" inputmode="numeric" placeholder="일" maxlength="2" style="flex:0 0 52px;text-align:center" />
-            <label class="muted" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="kdRecurring" checked /> 매년</label>
-            <button class="ghost" id="kdAdd">추가</button>
-          </div>
         </div>
       </div>
     </div>`;
@@ -170,26 +154,6 @@ export async function viewCalendar() {
     CAL.sel = c.dataset.date; viewCalendar();
   });
   v.querySelectorAll("[data-ev]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); openEventDetail(b.dataset.ev); });
-  v.querySelector("#kdAdd").onclick = async () => {
-    const label = $("#kdLabel").value.trim();
-    const y = $("#kdY").value, m = $("#kdM").value, dd = $("#kdD").value;
-    if (!label) return alert("기념일 이름을 입력하세요");
-    if (!y || !m || !dd) return alert("연/월/일을 모두 입력하세요");
-    const dateVal = `${y.padStart(4, "0")}-${m.padStart(2, "0")}-${dd.padStart(2, "0")}`;
-    await post("/calendar/key-dates", { label, date: dateVal, recurring: $("#kdRecurring").checked });
-    viewCalendar();
-  };
-  // 연/월/일 자동 이동(4자리 채우면 월로, 2자리 채우면 일로)
-  [["#kdY", 4, "#kdM"], ["#kdM", 2, "#kdD"], ["#kdD", 2, null]].forEach(([sel, mx, nxt]) => {
-    const inp = v.querySelector(sel); if (!inp) return;
-    inp.oninput = () => {
-      inp.value = inp.value.replace(/[^0-9]/g, "").slice(0, mx);
-      if (nxt && inp.value.length === mx) v.querySelector(nxt).focus();
-    };
-  });
-  v.querySelectorAll("[data-kddel]").forEach((b) => b.onclick = async () => {
-    await api(`/calendar/key-dates/${b.dataset.kddel}`, { method: "DELETE" }); viewCalendar();
-  });
 }
 
 // 모바일(≤600px): 칸의 제목 칩 대신 점 뱃지 — 상세는 하단 패널이 표시(2026-12-17 사용자 보고).
@@ -203,7 +167,6 @@ function cellHTML(dt, out, evs, kds, td, sel, growth) {
   const ds = `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
   const dow = dt.getDay();
   const dayEvs = evs.filter((e) => coversDate(e, ds));
-  const dayKds = kds.filter((k) => k.date === ds || (k.recurring && (k.date || "").slice(5) === ds.slice(5)));
   const narrow = NARROW_MQ.matches;
   const evHtml = narrow
     ? (dayEvs.length ? `<div class="evdots">${dayEvs.slice(0, 4).map((e) => `<span class="cal-dot" style="background:${dotColor(e.calendar_id)}" title="${esc(e.summary || "(제목없음)")}${(e.attachments && e.attachments.length) ? " 📎" : ""}"></span>`).join("")}${dayEvs.length > 4 ? `<span class="more">+${dayEvs.length - 4}</span>` : ""}</div>` : "")
@@ -211,16 +174,13 @@ function cellHTML(dt, out, evs, kds, td, sel, growth) {
         const ci = calIndex(e.calendar_id);
         return `<div class="ev" data-ev="${esc(e.id)}" data-cal="${ci}" title="${esc(e.summary)}">${(e.attachments && e.attachments.length) ? "📎" : ""}${esc(e.summary || "(제목없음)")}</div>`;
       }).join("");
-  const kdHtml = narrow
-    ? (dayKds.length ? `<div class="evdots"><span class="more" title="${esc(dayKds.map((k) => k.label).join(", "))}">🎉${dayKds.length > 1 ? dayKds.length : ""}</span></div>` : "")
-    : dayKds.map((k) => `<div class="ev kd">🎉 ${esc(k.label)} <span class="tag">${esc(k.dday || "")}</span></div>`).join("");
   const more = (!narrow && dayEvs.length > 3) ? `<div class="tag">+${dayEvs.length - 3}</div>` : "";
   const g = growth ? growth[ds] : null;
   const gHtml = (g != null && g > 0)
     ? `<div class="growth-bar" style="height:${Math.min(g, 1) * 50}%" title="매일 성장 ${g} (1.0 = 만근)"></div>` : "";
   const cls = ["cal-cell", out ? "out" : "", ds === td ? "today" : "", ds === sel ? "sel" : ""].filter(Boolean).join(" ");
   const col = dow === 0 ? "color:#c0392b" : dow === 6 ? "color:#2b6cb0" : "";
-  return `<div class="${cls}" data-date="${ds}"><div class="dnum" style="${col}">${dt.getDate()}</div>${kdHtml}${evHtml}${more}${gHtml}</div>`;
+  return `<div class="${cls}" data-date="${ds}"><div class="dnum" style="${col}">${dt.getDate()}</div>${evHtml}${more}${gHtml}</div>`;
 }
 
 function openEventDialog(dateStr) {
