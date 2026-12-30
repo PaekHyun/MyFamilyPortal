@@ -1,7 +1,7 @@
 # 모듈 13 — 작품 (아이의 작품 게시판)
 
 > 상태: 구현 완료(2026-12-30). 서브탭 추가: `scripts/add_artwork_category.py`.
-> 탭 이름: **작품** (아이콘 🎨) · Family 포탈 전용(포트 8990) · 백엔드: `app/modules/artworks.py` · 프론트: `app/static/js/artworks.js`
+> 탭 이름: **작품** (아이콘 🎨) · Edu 포탈 전용(포트 8789) · 백엔드: `app/modules/artworks.py` · 프론트: `app/static/js/artworks.js`
 > 작성: 2026-12-30
 
 ## 1. 목적
