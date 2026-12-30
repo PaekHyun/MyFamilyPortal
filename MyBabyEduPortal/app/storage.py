@@ -174,6 +174,22 @@ def apply() -> dict:
                 "error": f"{type(err).__name__}: {str(err)[:140]} — NAS 접속 확인(서버 켜짐·공유 폴더·자격증명)"}
     try:
         files = root / config.APP_SLUG / "files"
+        # 분리 전(Old) 포탈은 슬러그 없이 <루트>/files를 썼다. 슬러그 폴더가 비어 있고
+        # 구 폴더에 파일이 있으면 1회 이전해 복사한다(DB의 rel_path는 그대로 유지).
+        legacy = root / "files"
+        if legacy.is_dir() and any(p.is_file() for p in legacy.rglob("*")) and not any(p.is_file() for p in files.rglob("*")):
+            try:
+                n = 0
+                for f in legacy.rglob("*"):
+                    if f.is_file():
+                        d = files / f.relative_to(legacy)
+                        d.parent.mkdir(parents=True, exist_ok=True)
+                        if not d.exists() or d.stat().st_size != f.stat().st_size:
+                            shutil.copy2(f, d); n += 1
+                print(f"[storage] 분리 전 NAS 파일 {n}개를 {files} 로 이전", flush=True)
+            except Exception as e:  # noqa: BLE001 — 이전 실패 시 구 폴더로 폴백
+                print(f"[storage] 구 폴더 이전 실패({e}) — 구 폴더 사용", flush=True)
+                files = legacy
         files.mkdir(parents=True, exist_ok=True)
         for sub in config.FILES_SUBDIRS:
             (files / sub).mkdir(parents=True, exist_ok=True)
