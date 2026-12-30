@@ -129,6 +129,11 @@ def delete_artwork(artwork_id: int):
         c.execute("DELETE FROM artwork_media WHERE artwork_id=?", (artwork_id,))
     for m in medias:
         utils.delete_file(m["rel_path"])
+    # 빈 폴더도 함께 제거(삭제된 게시글의 artworks/<id>/ 잔재 방지).
+    try:
+        (config.FILES_DIR / "artworks" / str(artwork_id)).rmdir()
+    except OSError:  # noqa: BLE001
+        pass
     return {"ok": True, "deleted": artwork_id}
 
 
