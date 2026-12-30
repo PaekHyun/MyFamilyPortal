@@ -615,6 +615,7 @@ def migrate() -> None:
         _add_column_if_missing(conn, "english_pages", "kind", "TEXT DEFAULT 'read'")
         _add_column_if_missing(conn, "english_pages", "text_en", "TEXT")
         _add_column_if_missing(conn, "english_pages", "text_ko", "TEXT")
+        _add_column_if_missing(conn, "english_pages", "merged_from", "TEXT")  # JSON: 합쳐진 원본 페이지 id 목록
         _add_column_if_missing(conn, "diary_parents_entries", "mirror_dirty", "INTEGER DEFAULT 0")
         # english_attempts 확장(2026-12-16 녹음 채점)
         _add_column_if_missing(conn, "english_attempts", "mode", "TEXT")

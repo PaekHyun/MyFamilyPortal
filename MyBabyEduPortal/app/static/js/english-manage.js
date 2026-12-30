@@ -130,12 +130,49 @@ export async function enManage() {
       <div class="muted" style="margin-top:4px"><b>시리즈 → 책 → 파일</b> 순서로 등록합니다. 책 이름이 같아도 <b>다른 시리즈라면 별다른 책</b>으로 등록돼요.
 여러 장 선택 시 <b>파일명 순서</b>대로 추가됩니다.${isPic ? ` 체크하면 업로드 직후 <b>1~${picN()}단계 AI 설명</b>을 만들어 저장합니다.` : " 체크하면 업로드 직후 <b>OCR(영어 추출) → 번역 → TTS</b>를 자동 실행합니다."}<br>첫 업로드의 OCR은 모델 로딩(최초 실행 시 다운로드)으로 수 분 걸릴 수 있어요. 처리 중에도 서버는 다른 요청에 정상 응답하며, 진행 상태에 경과 시간이 표시됩니다. 오래 걸리면 서버 콘솔의 <b>[proc]/[ocr]/[tts]</b> 로그로 단계를 확인하세요.</div>
       <div id="enPStatus" class="muted" style="margin-top:4px"></div>
-      <div style="margin-top:8px">${pgs.map((pg) => `<div class="row" style="align-items:center;padding:2px 0">
-        <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:44px;height:44px;object-fit:cover;border-radius:6px" onerror="this.onerror=null;this.src+='&_r='+Date.now()">
+      ${!isPic ? `<div class="row" style="margin-top:6px;gap:6px"><button class="ghost" id="enMergeBtn" disabled>🔗 선택한 페이지 합치기</button><span class="muted">체크한 페이지를 순서대로 합쳐 새 페이지를 만듭니다(원본은 유지).</span></div><div id="enMergeBox" style="margin-top:6px"></div>` : ""}
+      <div style="margin-top:8px">${pgs.map((pg) => {
+        let mf = null; try { mf = JSON.parse(pg.merged_from || "null"); } catch (e) { mf = null; }
+        return `<div class="row" style="align-items:center;padding:2px 0">
+        ${mf ? `<span class="tag" title="원본 페이지: ${mf.join(", ")}">🔗 합친 페이지 (${mf.length}개)</span>`
+             : `<img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:44px;height:44px;object-fit:cover;border-radius:6px" onerror="this.onerror=null;this.src+='&_r='+Date.now()">`}
+        ${!isPic && !mf ? `<input type="checkbox" class="enMergeCk" data-pid="${pg.id}" data-text="${esc((pg.ocr_text || pg.text_en || "").slice(0, 60))}" style="width:auto" aria-label="합치기 선택">` : ""}
         <span>${esc(pg.orig_name || pg.text_en || pg.ocr_text || ("페이지 " + pg.page_no))}</span>
-        ${!isPic ? `<span class="muted" style="margin-left:6px">${pg.ocr_text ? esc(pg.ocr_text.slice(0, 40)) : "(텍스트 없음)"}</span>` : ""}</div>`).join("") || "<div class='muted'>페이지 없음</div>"}</div>`;
+        ${mf ? `<span class="muted" style="margin-left:6px">원본: ${mf.map((id) => "페이지 " + id).join(", ")}</span>` : ""}
+        ${!isPic ? `<span class="muted" style="margin-left:6px">${pg.ocr_text ? esc(pg.ocr_text.slice(0, 40)) : "(텍스트 없음)"}</span>` : ""}</div>`; }).join("") || "<div class='muted'>페이지 없음</div>"}</div>`;
     $("#enPSeries").onchange = (ev) => { ENMSER = parseInt(ev.target.value, 10); ENMPBOOK = null; const bs = $("#enBookSeries"); if (bs) bs.value = ev.target.value; renderBookPages(); };
     $("#enPBook").onchange = (ev) => { ENMPBOOK = parseInt(ev.target.value, 10) || null; renderBookPages(); };
+    if (!isPic) {
+      const ckRefresh = () => {
+        const n = box.querySelectorAll(".enMergeCk:checked").length;
+        const btn = $("#enMergeBtn"); if (btn) btn.disabled = n < 2;
+      };
+      box.querySelectorAll(".enMergeCk").forEach((ck) => ck.onchange = ckRefresh);
+      const mb = $("#enMergeBtn");
+      if (mb) mb.onclick = () => {
+        const picked = [...box.querySelectorAll(".enMergeCk:checked")].map((ck) => ({ pid: ck.dataset.pid, text: ck.dataset.text }));
+        const mbox = $("#enMergeBox"); if (!mbox) return;
+        const draw = () => {
+          mbox.innerHTML = `<div class="card"><b>합칠 순서</b><div style="margin:6px 0">${picked.map((p, i) => `<div class="row" style="padding:3px 0">
+            <button class="ghost" data-up="${i}" ${i === 0 ? "disabled" : ""}>↑</button>
+            <button class="ghost" data-dn="${i}" ${i === picked.length - 1 ? "disabled" : ""}>↓</button>
+            <span style="flex:1">${i + 1}. ${esc(p.text || "(텍스트 없음)")}</span></div>`).join("")}</div>
+            <div class="row"><button class="primary" id="enMergeGo">이 순서대로 합치기</button>
+            <button class="ghost" id="enMergeCancel">취소</button></div></div>`;
+          mbox.querySelectorAll("[data-up]").forEach((b) => b.onclick = () => { const i = +b.dataset.up; [picked[i - 1], picked[i]] = [picked[i], picked[i - 1]]; draw(); });
+          mbox.querySelectorAll("[data-dn]").forEach((b) => b.onclick = () => { const i = +b.dataset.dn; [picked[i + 1], picked[i]] = [picked[i], picked[i + 1]]; draw(); });
+          $("#enMergeCancel").onclick = () => { mbox.innerHTML = ""; };
+          $("#enMergeGo").onclick = async () => {
+            try {
+              const res = await post("/english/pages/merge", { page_ids: picked.map((p) => +p.pid) });
+              alert(res.audio ? "합친 페이지를 만들고 TTS까지 생성했습니다." : "합친 페이지를 만들었습니다. (TTS 생성 실패 — 나중에 재생성 가능)");
+              renderBookPages(bid);
+            } catch (e) { alert("합치기 실패: " + (e.message || e)); }
+          };
+        };
+        draw();
+      };
+    }
     box.querySelectorAll(".thumb").forEach((im) => im.onclick = () => lightbox(im.dataset.src));
     $("#enPAdd").onclick = async () => {
       if (!bid) { alert("책을 먼저 추가하세요."); return; }

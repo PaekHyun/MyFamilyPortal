@@ -213,6 +213,57 @@ def list_pages(book_id: int | None = None, kind: str | None = None):
     return {"pages": [dict(r) for r in db.query(sql + " ORDER BY id", tuple(params))]}
 
 
+@router.post("/pages/merge")
+def merge_pages(payload: dict):
+    """따라 읽기 페이지들을 순서대로 합쳐 새 텍스트 페이지 생성(원본 유지).
+
+    영어 텍스트는 복사본으로 고정하고, 번역은 LLM으로 새로(실패 시 개별 번역 연결 폴백),
+    TTS는 합친 텍스트로 새로 합성한다.
+    """
+    page_ids = [int(x) for x in (payload.get("page_ids") or [])]
+    if len(page_ids) < 2:
+        raise HTTPException(400, "2개 이상 페이지를 선택하세요")
+    if len(page_ids) > 10:
+        raise HTTPException(400, "한 번에 합칠 수 있는 페이지는 최대 10개입니다")
+    rows = []
+    for pid in page_ids:
+        r = db.query_one("SELECT * FROM english_pages WHERE id=?", (pid,))
+        if not r:
+            raise HTTPException(404, f"페이지 {pid}를 찾을 수 없습니다")
+        if r["kind"] != "read":
+            raise HTTPException(400, "따라 읽기 페이지끼리만 합칠 수 있습니다")
+        if rows and r["book_id"] != rows[0]["book_id"]:
+            raise HTTPException(400, "같은 책의 페이지끼리만 합칠 수 있습니다")
+        rows.append(r)
+    if len({r["book_id"] for r in rows}) != 1:
+        raise HTTPException(400, "같은 책의 페이지끼리만 합칠 수 있습니다")
+    texts = [(r["ocr_text"] or r["text_en"] or "").strip() for r in rows]
+    if any(not x for x in texts):
+        raise HTTPException(400, "영어 텍스트가 없는 페이지가 있습니다(OCR 먼저 확인)")
+    en = " ".join(texts)
+    book_id = rows[0]["book_id"]
+    ko = ""
+    try:
+        from .. import llm
+        ko = (llm.translate_en_to_ko(en) or "").strip()
+    except Exception:  # noqa: BLE001
+        ko = ""
+    if not ko:
+        parts = [(r["translation"] or "").strip() for r in rows]
+        ko = " ".join(p for p in parts if p)
+    max_no = db.query_one("SELECT MAX(page_no) AS m FROM english_pages WHERE book_id=?", (book_id,))["m"] or 0
+    with db.tx() as c:
+        cur = c.execute(
+            "INSERT INTO english_pages(book_id, page_no, orig_name, ocr_text, translation, kind, text_en, merged_from, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            (book_id, max_no + 1, f"합친 페이지 ({len(rows)}개)", en, ko, "read", en,
+             json.dumps(page_ids), utils.now_iso()))
+        pid = cur.lastrowid
+    row = db.query_one("SELECT * FROM english_pages WHERE id=?", (pid,))
+    audio_ok = _regen_tts(dict(row), en)
+    return {"id": pid, "ok": True, "ocr_text": en, "translation": ko, "audio": audio_ok, "merged_from": page_ids}
+
+
 @router.post("/pages")
 def create_page(payload: dict):
     with db.tx() as c:
