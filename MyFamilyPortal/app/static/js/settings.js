@@ -677,6 +677,30 @@ export async function viewSettings() {
         $("#tpOrderMsg").innerHTML = `<span style="color:var(--ok)">✅ 저장됨 — PDF와 인쇄 화면에 적용됩니다.</span>`;
       } catch (e) { $("#tpOrderMsg").innerHTML = `<span style="color:var(--warn)">저장 실패: ${esc(e.message || String(e))}</span>`; }
     };
+  } else if (_setTab === "artworks") {
+    body.innerHTML = `<div class="card"><h3>🎨 작품 게시판</h3>
+      <div class="muted">보기 형식과 페이지당 개수의 기본값입니다. 작품 화면 상단 버튼으로도 즉시 바꿀 수 있어요(모바일에서는 1열 미리보기·제목 나열형만 표시됩니다).</div>
+      <div class="row" style="margin-top:12px"><span style="width:120px">보기 형식</span>
+        <select id="awView">
+          <option value="grid1">1열 미리보기</option>
+          <option value="grid2">2열 미리보기</option>
+          <option value="grid4">4열 미리보기</option>
+          <option value="list">제목 나열형</option>
+        </select>
+        <span style="width:120px">페이지당 개수</span>
+        <select id="awSize">
+          <option value="6">6개</option><option value="12">12개</option>
+          <option value="24">24개</option><option value="48">48개</option>
+        </select></div>
+      <div class="row" style="margin-top:12px"><button class="primary" id="setSave">💾 설정 저장</button></div></div>`;
+    $("#awView").value = st.artworks_view_mode || "grid2";
+    $("#awSize").value = String(st.artworks_page_size || 12);
+    $("#setSave").onclick = async () => {
+      try {
+        await _putSettings({ artworks_view_mode: $("#awView").value, artworks_page_size: parseInt($("#awSize").value, 10) });
+        alert("저장됐어요 ✓");
+      } catch (e) { alert("저장 실패: " + (e.message || e)); }
+    };
   } else if (_setTab === "storage") {
     // NAS 저장소(첨부 파일만) — DB·시크릿은 로컬. 기존 파일 이전은 백그라운드 복사 + 진행률 폴링.
     const nas = st.nas || {};

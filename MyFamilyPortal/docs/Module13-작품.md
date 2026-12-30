@@ -1,6 +1,6 @@
 # 모듈 13 — 작품 (아이의 작품 게시판)
 
-> 상태: **설계 중(미구현)** — 본 문서는 구현 전 스펙이다.
+> 상태: 구현 완료(2026-12-30). 서브탭 추가: `scripts/add_artwork_category.py`.
 > 탭 이름: **작품** (아이콘 🎨) · Family 포탈 전용(포트 8990) · 백엔드: `app/modules/artworks.py` · 프론트: `app/static/js/artworks.js`
 > 작성: 2026-12-30
 
@@ -87,3 +87,4 @@ CREATE TABLE IF NOT EXISTS artwork_media (
 4. **작성자 필드**는 게시판(`board_posts.author`)과 동일하게 두는 것을 추천한다. 없으면 "아이" 기본값.
 5. **검색·필터는 1차에서 넣지 않는다.** 제목+작성자 검색은 통합 검색(모듈 9)에 `artworks` 대상을 추가하는 것으로 충분하다(별도 작업).
 6. **삭제 확인**: 미디어가 있으면 confirm 문구로 "첨부 파일도 함께 삭제됩니다"를 명시한다.
+7. **서브탭 추가**: `artwork_categories` 테이블 + `scripts/add_artwork_category.py <이름> [--sort N]`. 기본 시드는 유치원·미술학원(migrate 시 빈 테이블일 때만).

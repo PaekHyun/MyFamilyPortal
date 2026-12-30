@@ -74,6 +74,17 @@ def _set(key: str, value: str) -> None:
                   "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
 
 
+def artworks_view_mode() -> str:
+    return (_get("artworks_view_mode") or "grid2").strip().lower() or "grid2"
+
+
+def artworks_page_size() -> int:
+    try:
+        return max(1, min(100, int(float(_get("artworks_page_size") or 12))))
+    except Exception:  # noqa: BLE001
+        return 12
+
+
 def en_tts_voice() -> str:
     return _get("en_tts_voice", "female") or "female"
 
@@ -491,6 +502,7 @@ def get_settings():
             "trip_pdf_section_order": trip_pdf_section_order(),
             "trip_pdf_header_gaps": trip_pdf_header_gaps(),
             "sync_minutes": sync_minutes(), "board_authors": board_authors(),
+            "artworks_view_mode": artworks_view_mode(), "artworks_page_size": artworks_page_size(),
             "pa_line_height": pa_line_height(), "bd_line_height": bd_line_height(),
             "en_line_height": en_line_height(), "en_ko_line_height": en_ko_line_height(),
             "en_ko_font_size": en_ko_font_size(),
@@ -629,6 +641,18 @@ def update_settings(payload: dict):
             raise HTTPException(400, "섹션 순서는 일정·맛집·숙소·준비물 4개를 모두 포함해야 합니다")
         _set("trip_pdf_section_order", ",".join(str(k) for k in order))
         changed["trip_pdf_section_order"] = [str(k) for k in order]
+
+    if "artworks_view_mode" in payload:
+        v = str(payload["artworks_view_mode"] or "").strip().lower()
+        if v not in ("grid1", "grid2", "grid4", "list"):
+            raise HTTPException(400, "작품 보기 형식이 올바르지 않습니다")
+        _set("artworks_view_mode", v); changed["artworks_view_mode"] = v
+    if "artworks_page_size" in payload:
+        try:
+            v = max(1, min(100, int(float(payload["artworks_page_size"]))))
+        except Exception:  # noqa: BLE001
+            raise HTTPException(400, "페이지당 개수가 올바르지 않습니다")
+        _set("artworks_page_size", str(v)); changed["artworks_page_size"] = v
 
     if "board_authors" in payload:
         authors = [str(a).strip() for a in (payload["board_authors"] or []) if str(a).strip()]

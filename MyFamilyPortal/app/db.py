@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from datetime import datetime
 
 from . import config
+from .utils import now_iso
 
 SCHEMA_VERSION = 1
 
@@ -299,6 +300,33 @@ CREATE TABLE IF NOT EXISTS board_media (
     bytes      INTEGER,
     created_at TEXT
 );
+-- ── 모듈 13 작품(아이의 작품 게시판) ───────────────────
+CREATE TABLE IF NOT EXISTS artwork_categories (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL,
+    sort_order INTEGER DEFAULT 0,
+    created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS artworks (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    category_id INTEGER,
+    title      TEXT NOT NULL DEFAULT '',
+    body       TEXT NOT NULL DEFAULT '',
+    author     TEXT,
+    created_at TEXT,
+    updated_at TEXT,
+    deleted_at TEXT
+);
+CREATE TABLE IF NOT EXISTS artwork_media (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    artwork_id INTEGER,
+    kind       TEXT,                    -- photo / video / audio
+    rel_path   TEXT,
+    mime       TEXT,
+    bytes      INTEGER,
+    created_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS board_poll_options (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     post_id    INTEGER,
@@ -525,6 +553,7 @@ _FAMILY_ONLY_TABLES = {
     "board_posts", "board_media", "board_poll_options", "board_poll_votes", "board_checklist_items",
     "notes_folders", "notes_docs",
     "trips", "trip_activities", "trip_photos", "trip_cities", "trip_checklist",
+    "artwork_categories", "artworks", "artwork_media",
     "trip_weather", "trip_places", "trip_costs",
 }
 # album_exports는 성장 내보내기(Edu)·앨범 내보내기(Family) 양쪽에서 쓰므로 공통.
@@ -548,6 +577,13 @@ def migrate() -> None:
         # 기존 DB에 누락된 컬럼 보강(멱등)
         _add_column_if_missing(conn, "trips", "memo", "TEXT")
         _add_column_if_missing(conn, "diary_kid_entries", "cover_media_id", "INTEGER")
+        if config.APP_SLUG == "MyFamilyPortal":
+            conn.execute(
+                "INSERT INTO artwork_categories(name, sort_order, created_at) "
+                "SELECT '유치원', 1, ? WHERE NOT EXISTS (SELECT 1 FROM artwork_categories)", (now_iso(),))
+            conn.execute(
+                "INSERT INTO artwork_categories(name, sort_order, created_at) "
+                "SELECT '미술학원', 2, ? WHERE NOT EXISTS (SELECT 1 FROM artwork_categories WHERE name='미술학원')", (now_iso(),))
         # trip_places.date NOT NULL → nullable 재구축(맛집·숙소 날짜 선택 등록)
         try:
             _cols = {r[1]: r for r in conn.execute("PRAGMA table_info(trip_places)")}
