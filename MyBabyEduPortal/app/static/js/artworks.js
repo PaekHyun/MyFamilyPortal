@@ -10,6 +10,10 @@ const thumbHtml = (a) => {
   if (!m) return `<div class="muted" style="padding:18px;text-align:center">📄 첨부 없음</div>`;
   if (m.kind === "photo")
     return `<img src="${API}/artworks/media/${m.id}" style="width:100%;display:block" loading="lazy" />`;
+  if (m.kind === "video")
+    return `<video src="${API}/artworks/media/${m.id}" controls style="width:100%;display:block" preload="metadata"></video>`;
+  if (m.kind === "audio")
+    return `<div style="padding:14px"><audio src="${API}/artworks/media/${m.id}" controls style="width:100%"></audio></div>`;
   return `<div style="padding:18px;text-align:center;font-size:28px">${kindIcon(m.kind)}</div>`;
 };
 const mediaHtml = (a) => a.media.map((m) => {
@@ -71,7 +75,7 @@ async function renderArtworks(cats) {
     body = `<div style="display:grid;grid-template-columns:repeat(${gridCols},1fr);gap:12px">
       ${d.items.map((a) => `
         <div class="card" style="margin:0;overflow:hidden">
-          <div style="cursor:pointer" data-open="${a.id}">${thumbHtml(a)}</div>
+          <div>${thumbHtml(a)}</div>
           <div style="padding:10px"><b>${esc(a.title)}</b>
             <div class="muted">${esc(a.author || "")} ${esc((a.created_at || "").slice(0, 10))} · 첨부 ${a.media.length}개</div>
             <div class="row" style="margin-top:8px">
