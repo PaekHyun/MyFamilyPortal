@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import io
-import json
+import re
 from datetime import date as _date, datetime as _dt
 
 import openpyxl
@@ -46,7 +46,8 @@ def build_export_bytes(tid: int) -> bytes:
     wb = openpyxl.Workbook()
     ws = wb.active
     # 시트명(31자 제한): 제목 그대로 — 연도·날짜범위가 포함되면 파서가 명시적으로 판정한다.
-    ws.title = (t["title"] or "여행")[:31]
+    # Excel 시트명에 금지된 문자(/ \ ? * [ ] :)는 공백으로 바꿔야 저장 시 예외가 나지 않는다.
+    ws.title = re.sub(r"[/\\?*\[\]:]", " ", t["title"] or "여행")[:31].strip() or "여행"
     # 1행: 날짜 헤더
     ws.cell(row=1, column=1, value="시간")
     for j, d in enumerate(dates):

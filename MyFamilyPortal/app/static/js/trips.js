@@ -563,7 +563,10 @@ async function viewTripDetail(tid) {
   $("#tpXlsx").onclick = async () => {
     try {
       const res = await fetch(`${API}/trips/${tid}/export.xlsx`);
-      if (!res.ok) throw new Error("내보내기 실패 (" + res.status + ")");
+      if (!res.ok) {
+        let detail = ""; try { detail = (await res.json()).detail || ""; } catch (e) { /* non-json */ }
+        throw new Error("내보내기 실패 (" + res.status + ")" + (detail ? " — " + detail : ""));
+      }
       const blob = await res.blob();
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
