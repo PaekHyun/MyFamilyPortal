@@ -44,8 +44,8 @@ def test_llm(payload: dict):
         rank = int(payload.get("rank") or 1)
     except Exception:  # noqa: BLE001
         raise HTTPException(400, "순위는 1~3이어야 합니다")
-    if scope not in ("common", "read", "picture", "eval") or rank not in (1, 2, 3):
-        raise HTTPException(400, "scope(common/read/picture/eval)·순위(1~3)가 올바르지 않습니다")
+    if scope not in ("common", "read", "picture", "eval", "contest") or rank not in (1, 2, 3):
+        raise HTTPException(400, "scope(common/read/picture/eval/contest)·순위(1~3)가 올바르지 않습니다")
     raw_ov = payload.get("overrides")
     ov: dict = raw_ov if isinstance(raw_ov, dict) else {}
     form_eng = str(ov.get("engine") or "").strip().lower()
@@ -150,4 +150,4 @@ def test_azure(payload: dict):
         return {"ok": False, "reason": "network",
                 "detail": f"{type(e).__name__}: {str(e)[:120]} — 서버의 네트워크/DNS 확인"}
 
-
+
