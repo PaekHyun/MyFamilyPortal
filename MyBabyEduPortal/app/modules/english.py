@@ -1038,7 +1038,9 @@ def delete_attempt(aid: int):
         c.execute("DELETE FROM english_attempts WHERE id=?", (aid,))
     if row["audio_path"]:
         try:
-            (config.FILES_DIR / row["audio_path"]).unlink(missing_ok=True)
+            fp = config.FILES_DIR / row["audio_path"]
+            fp.unlink(missing_ok=True)
+            fp.parent.rmdir()  # 빈 페이지 폴더 제거(남은 녹음이 있으면 OSError로 유지)
         except OSError:
             pass
     return {"ok": True, "deleted": aid}
