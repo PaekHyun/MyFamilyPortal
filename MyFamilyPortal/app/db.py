@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
@@ -510,10 +511,40 @@ def query_one(sql: str, params: tuple = ()):
     return rows[0] if rows else None
 
 
+# 포탈별 전용 테이블 — migrate()는 자기 앱 테이블만 만든다(분리 후 중복 방지).
+_EDU_ONLY_TABLES = {
+    "progress_subjects", "progress_logs", "progress_evaluations",
+    "english_series", "english_books", "english_pages", "english_phrase_cache",
+    "english_attempts", "english_targets", "english_vocabulary",
+    "contest_topics", "contest_scripts", "contest_attempts",
+}
+_FAMILY_ONLY_TABLES = {
+    "diary_kid_entries", "diary_kid_media",
+    "diary_parents_entries", "diary_parents_media",
+    "diary_parents_reactions", "diary_parents_comments",
+    "board_posts", "board_media", "board_poll_options", "board_poll_votes", "board_checklist_items",
+    "notes_folders", "notes_docs",
+    "trips", "trip_activities", "trip_photos", "trip_cities", "trip_checklist",
+    "trip_weather", "trip_places", "trip_costs",
+}
+# album_exports는 성장 내보내기(Edu)·앨범 내보내기(Family) 양쪽에서 쓰므로 공통.
+
+
+def _filtered_schema() -> str:
+    excluded = _EDU_ONLY_TABLES if config.APP_SLUG == "MyFamilyPortal" else _FAMILY_ONLY_TABLES
+    chunks = re.split(r"(?=CREATE TABLE IF NOT EXISTS )", _SCHEMA)
+    kept = []
+    for chunk in chunks:
+        m = re.match(r"CREATE TABLE IF NOT EXISTS (\w+)", chunk)
+        if not m or m.group(1) not in excluded:
+            kept.append(chunk)
+    return "".join(kept)
+
+
 def migrate() -> None:
     conn = connect()
     try:
-        conn.executescript(_SCHEMA)
+        conn.executescript(_filtered_schema())
         # 기존 DB에 누락된 컬럼 보강(멱등)
         _add_column_if_missing(conn, "trips", "memo", "TEXT")
         _add_column_if_missing(conn, "diary_kid_entries", "cover_media_id", "INTEGER")
@@ -563,7 +594,7 @@ def migrate() -> None:
         _add_column_if_missing(conn, "progress_logs", "value", "REAL")
         _add_column_if_missing(conn, "english_attempts", "duration_sec", "REAL")
         # 기본 과목 시드(비어 있을 때만) — 국어·수학·독서·영어 + 포털 영어 말하기(자동)
-        if conn.execute("SELECT COUNT(*) FROM progress_subjects").fetchone()[0] == 0:
+        if "progress_subjects" in _filtered_tables(conn) and conn.execute("SELECT COUNT(*) FROM progress_subjects").fetchone()[0] == 0:
             _now = datetime.now().isoformat(timespec="seconds")
             for _name, _kind, _base, _auto, _sort in (
                 ("국어", "minutes", 30, 0, 1),
@@ -582,7 +613,13 @@ def migrate() -> None:
         conn.close()
 
 
+def _filtered_tables(conn) -> set:
+    return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
+
 def _add_column_if_missing(conn, table: str, column: str, decl: str) -> None:
     cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
+    if not cols:  # 포탈별 전용 테이블이 없는 앱에서는 건너뜀
+        return
     if column not in cols:
         conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")

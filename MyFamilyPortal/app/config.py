@@ -103,15 +103,18 @@ OAUTH_REDIRECT = BASE_URL.rstrip("/") + "/api/v1/calendar/oauth/callback"
 GOOGLE_TZ = os.environ.get("PORTAL_TZ", "Asia/Seoul")     # 구글 이벤트 시간대
 
 # 모듈 첨부 하위 폴더
-FILES_SUBDIRS = [
-    "calendar", "diary-kid", "diary-parents", "english", "notes", "board", "misc", "trips",
-]
+# 첨부 서브디렉터리 — 포탈별로만 필요한 것만(분리 후 중복 폴더 방지).
+_SUBDIRS_BY_SLUG = {
+    "MyFamilyPortal": ["calendar", "diary-kid", "diary-parents", "notes", "board", "misc", "trips"],
+    "MyBabyEduPortal": ["calendar", "english", "misc"],
+}
+FILES_SUBDIRS = _SUBDIRS_BY_SLUG.get(APP_SLUG, ["calendar", "misc"])
 
 
 def ensure_dirs() -> None:
     # 로컬 기본 디렉터리만 매번 보장(저렴). NAS 디렉터리는 storage.apply()/migration이 1회 생성한다 —
     # db.connect()가 작업마다 ensure_dirs를 불러 NAS에서 매번 mkdir(SMB 왕복) 되는 일을 막는다.
-    for d in (DATA_DIR, _LOCAL_FILES, _LOCAL_EXPORTS, SECRETS_DIR, CERTS_DIR):
+    for d in (DATA_DIR, _LOCAL_FILES, SECRETS_DIR, CERTS_DIR):
         d.mkdir(parents=True, exist_ok=True)
     for sub in FILES_SUBDIRS:
         (_LOCAL_FILES / sub).mkdir(parents=True, exist_ok=True)
