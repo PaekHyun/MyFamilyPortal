@@ -64,6 +64,27 @@ def _table_count(conn: sqlite3.Connection, table: str) -> int:
         return -1
 
 
+def _source_files_roots(src_db: Path, src_data: Path) -> list[Path]:
+    """소스 첨부 루트 후보: 로컬 data/files + (Old가 NAS 사용 중이었다면) NAS <nas_path>/files.
+
+    Old 포탈은 슬러그 도입 전이라 NAS 루트 바로 아래 files/를 썼다. DB만 복사하면
+    사진 파일이 없어 serve_photo가 404가 된다 — 그래서 NAS 루트도 소스로 포함한다.
+    """
+    roots = [src_data / "files"]
+    try:
+        conn = sqlite3.connect(f"file:{src_db}?mode=ro", uri=True)
+        try:
+            row = dict(conn.execute(
+                "SELECT key, value FROM settings WHERE key IN ('nas_enabled', 'nas_path')").fetchall())
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001
+        return roots
+    if row.get("nas_enabled") == "1" and (row.get("nas_path") or "").strip():
+        roots.append(Path(row["nas_path"]) / "files")
+    return roots
+
+
 def _copy_files(src_files: Path, dst_files: Path, subdirs: tuple[str, ...] | None, dry_run: bool) -> int:
     if not src_files.is_dir():
         print(f"  files 없음 — 건너뜀: {src_files}")
@@ -107,7 +128,8 @@ def port_family(src_db: Path, family_data: Path, do_files: bool, dry_run: bool) 
     family_data.mkdir(parents=True, exist_ok=True)
     _backup_db(src_db, family_data / "portal.db")
     if do_files:
-        n = _copy_files(src_db.parent / "files", family_data / "files", None, dry_run)
+        n = sum(_copy_files(root, family_data / "files", None, dry_run)
+                for root in _source_files_roots(src_db, src_db.parent))
         print(f"  files 복사: {n}개")
 
 
@@ -133,7 +155,8 @@ def port_edu(src_db: Path, edu_data: Path, do_files: bool, dry_run: bool) -> Non
     finally:
         conn.close()
     if do_files:
-        n = _copy_files(src_db.parent / "files", edu_data / "files", EDU_FILE_SUBDIRS, dry_run)
+        n = sum(_copy_files(root, edu_data / "files", EDU_FILE_SUBDIRS, dry_run)
+                for root in _source_files_roots(src_db, src_db.parent))
         print(f"  files 복사(english·english-attempts·exports): {n}개")
 
 
