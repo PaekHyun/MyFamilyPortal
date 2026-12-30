@@ -1,6 +1,7 @@
 # Google 캘린더 연동 체크리스트 (집에서 진행)
 
-> 대상: MyFamilyPortal 포털 (구현: `app/gcal.py` + `app/modules/calendar.py`)
+> 대상: MyFamilyPortal 포털 (구현: `app/gcal.py` + `app/modules/calendar.py`) · 포트 `8990`
+> Edu 포탈(8789)과 인증서·토큰·`data/`를 공유하지 않는다. Edu 연동은 `MyBabyEduPortal/docs/GoogleCalendar-Setup.md` 참고.
 > ⚠️ **최초 인증과 동기화는 구글 접속이 되는 네트워크(집/미니PC)에서** 해야 합니다. 회사·폐쇄망에서는 `accounts.google.com` 등이 막혀 실패합니다.
 > ⚠️ 토큰은 **7일 만료**를 피하려면 OAuth 동의 화면을 **"프로덕션(In production)"으로 게시**하세요.
 
@@ -71,16 +72,16 @@ Google 캘린더 웹 → 왼쪽 목록 → 해당 캘린더 **⋮ → 설정 및
 
 ## 4. 서버 실행
 - [ ] `MyFamilyPortal` 폴더에서 실행:
-  - `python -m uvicorn app.main:app --host 127.0.0.1 --port 8788` (또는 `run.bat`)
-- [ ] 브라우저에서 `http://127.0.0.1:8788` 접속 → 화면 정상 표시
+  - `python -m uvicorn app.main:app --host 127.0.0.1 --port 8990` (또는 `run.bat`)
+- [ ] 브라우저에서 `http://127.0.0.1:8990` 접속 → 화면 정상 표시
 
 ---
 
 ## 5. 구글 연결 (최초 1회)
-- [ ] 브라우저 주소창에 **`http://127.0.0.1:8788/api/v1/calendar/oauth/start`** 접속
+- [ ] 브라우저 주소창에 **`http://127.0.0.1:8990/api/v1/calendar/oauth/start`** 접속
 - [ ] Google 로그인 → **권한 동의(허용)**
 - [ ] 자동으로 콜백 처리 → 토큰이 **`data/secrets/google_token.json`** 에 저장됨
-- [ ] 상태 확인: **`http://127.0.0.1:8788/api/v1/calendar/status`**
+- [ ] 상태 확인: **`http://127.0.0.1:8990/api/v1/calendar/status`**
   - [ ] `"configured": true` (설정 파일 읽힘)
   - [ ] `"connected": true` (토큰 유효)
 
@@ -105,10 +106,10 @@ Google 캘린더 웹 → 왼쪽 목록 → 해당 캘린더 **⋮ → 설정 및
 | 로그인이 안 됨 / 연결 끊김(회사망) | 회사·폐쇄망에서 구글 도메인 차단 → **집/허용망**에서 진행 |
 | 며칠 뒤 연결이 풀림 | 동의 화면 **테스트** 상태(토큰 7일 만료) → **프로덕션 게시**. 즉석 복구는 캘린더 화면 배너의 **🔄 구글 재연결(새 창)** 버튼 |
 | 배너 "구글 재인증이 필요합니다 — 리프레시 토큰이 만료…(invalid_grant)" | **🔄 구글 재연결(새 창)** → 동의 → '✅ 연결 완료' 후 포털에서 "🔄 구글 동기화". 재발 방지: 동의 화면 **프로덕션 게시**(위 row) |
-| `redirect_uri_mismatch` | 클라이언트 유형이 **데스크톱 앱**인지 확인(웹 앱이면 루프백 불가). serve.py https 모드 수정(2026-12-16) 후 redirect가 `https://127.0.0.1:8788/...`로 바뀌었으므로, 콘솔의 **승인된 리다이렉트 URI**에 `https://127.0.0.1:8788/api/v1/calendar/oauth/callback` 등록 추가 필요 |
-| 재연결 동의 후 "페이지가 작동하지 않습니다 / 127.0.0.1에서 전송한 데이터가 없습니다" | callback 주소가 **http**인데 서버가 **HTTPS 전용**(구 serve.py 버그 — redirect URI가 import 시점에 http로 고정) → 수정: serve.py https 모드가 `https://127.0.0.1:8788/...`로 재계산 + 기동 시 redirect URI 출력.**응급**: `python serve.py`(HTTP)로 기동 → `http://127.0.0.1:8788/api/v1/calendar/oauth/start` 재연결 → "✅ 연결 완료" 확인 후 `python serve.py https`로 복귀 |
+| `redirect_uri_mismatch` | 클라이언트 유형이 **데스크톱 앱**인지 확인(웹 앱이면 루프백 불가). serve.py https 모드 수정(2026-12-16) 후 redirect가 `https://127.0.0.1:8990/...`로 바뀌었으므로, 콘솔의 **승인된 리다이렉트 URI**에 `https://127.0.0.1:8990/api/v1/calendar/oauth/callback` 등록 추가 필요 |
+| 재연결 동의 후 "페이지가 작동하지 않습니다 / 127.0.0.1에서 전송한 데이터가 없습니다" | callback 주소가 **http**인데 서버가 **HTTPS 전용**(구 serve.py 버그 — redirect URI가 import 시점에 http로 고정) → 수정: serve.py https 모드가 `https://127.0.0.1:8990/...`로 재계산 + 기동 시 redirect URI 출력.**응급**: `python serve.py`(HTTP)로 기동 → `http://127.0.0.1:8990/api/v1/calendar/oauth/start` 재연결 → "✅ 연결 완료" 확인 후 `python serve.py https`로 복귀 |
 | 일정이 안 보임 | 동기화 후 **캘린더 탭 새로고침**(캐시면 F5) |
-| 마이크(음성 일기) 안 됨 | 미리보기 창은 차단 → **`http://127.0.0.1:8788` 직접** 열고 허용 |
+| 마이크(음성 일기) 안 됨 | 미리보기 창은 차단 → **`http://127.0.0.1:8990` 직접** 열고 허용 |
 
 ---
 

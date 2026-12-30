@@ -1,6 +1,7 @@
 # 모듈 6 — 아이 영어 수업 도구 개발 명세 (개정)
 
-> 출처: [roadmap.md](roadmap.md) §2.6 · §3 · §7 + 참조 구현 `../../../snap2read_v2`
+> Edu 포탈 전용(포트 8789). Family 포탈에는 영어 모듈이 없다.
+> 출처: [roadmap.md](../../MyFamilyPortal/docs/roadmap.md) §2.6 · §3 · §7 + 참조 구현 `../../../snap2read_v2`
 > 상태: **개정 (2026-12-11)** — 영어 탭을 **학습 / 자료관리** 2개 서브탭으로 분리, 말하기 채점(문법+발음), LLM 설정은 설정 화면으로 이동
 > 선행: P0(서버 골격) — 기존 `snap2read_v2` 자산 재사용 · 관련 실행 단계 **P6**
 
@@ -413,7 +414,7 @@ WAV 업로드(2KB 미만 → 400 "녹음이 너무 짧아요")
 - Azure PA 실측 품질(실제 목소리·실제 키) — 검증은 파서 단위 + SDK 폴백 경로까지(실 키는 미보유).
 
 ## 16. 참고
-- roadmap: [roadmap.md](roadmap.md) §2.6 · §3 · §4(P6) · §5.1(#4,#5) · §7
+- roadmap: [roadmap.md](../../MyFamilyPortal/docs/roadmap.md) §2.6 · §3 · §4(P6) · §5.1(#4,#5) · §7
 - 기존 구현: `../../../snap2read_v2/README.md`, `../../../snap2read_v2/server.py`
 - 설정 화면: [Module11-설정.md](Module11-설정.md) — LLM·STT·발음 엔진 항목
 - 모듈 8(단어장 연동): [Module8-노트.md](Module8-노트.md)

@@ -239,12 +239,9 @@
 - **사진 테두리/그림자**: 얇은 테두리(#E3E3E3, 0.75pt) + 부드러운 그림자(회색 22% 알파, 오른쪽 아래 1mm 오프셋). 그림자가 사진 아래 1mm까지Extend — 하단 여백 25mm와 푸터(12mm) 충돌 없음.
 - 검증(실측): 7페이지 / 이미지 17장 / 푸터 1/6~6/6 / 영상 배지 양쪽 / 카운트 정확(3일·12장, 2일·3장, 1일·2장) / 잘림 없음.
 
-## 18. 성장 내보내기 통합 (2026-12-18)
+## 18. 성장 내보내기 (분리 후 이동)
 
-이력 테이블(`album_exports`)과 다운로드/삭제 엔드포인트를 **성장 내보내기**와 공유하게 됐다:
-- 성장 PDF는 `modules='progress'` + `options_json={"mode": "monthly"|"weekly"}`로 저장된다 (`POST /progress/export` — 명세는 [Module5-성장.md](Module5-성장.md) §6).
-- 앨범 탭 "내보내기 이력" 목록은 `modules='progress'` 행을 **"성장 · 월간/주간"** 라벨로 구분 표기하고, 그 외 행은 "앨범" 라벨.
-- 다운로드(`/album/export/{id}/download`)·삭제(DELETE)는 코드 변경 없이 양쪽 모두 동작.
+성장 내보내기(PDF 생성 `POST /progress/export`, `modules='progress'` 이력)는 **MyBabyEduPortal의 앨범 탭**으로 이동했다. Family 앨범은 연간 앨범만 다룬다. 이력은 `album_exports`에 공유 저장되지만 Family 목록에는 `modules='progress'` 행이 표시되지 않는다.
 
 ## 19. 참고
 - roadmap: [roadmap.md](roadmap.md) §2.10 · §3 · §4(P12) · §5.1(#11) · §7
