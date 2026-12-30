@@ -361,3 +361,9 @@ def run_sync(calendar: str = "main", full: bool = False):
         total += n
         results.append({"calendar_id": cal_id, "upserted": n, "full": token is None})
     return {"calendar": calendar, "upserted": total, "results": results}
+
+
+@router.post("/sync")
+def sync_now(calendar: str = "main", full: bool = False):
+    """수동 동기화(홈 화면 🔄 버튼)."""
+    return run_sync(calendar, full)
