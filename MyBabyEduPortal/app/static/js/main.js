@@ -4,9 +4,11 @@ import { viewCalendar } from "./calendar.js";
 import { viewProgress } from "./progress.js";
 import { viewEnglish } from "./english.js";
 import { viewSettings } from "./settings.js";
+import { viewAlbum } from "./album.js";
+import { viewSearch } from "./search.js";
 
 const TABS = [
-  ["home", "홈"], ["progress", "성장"], ["english", "영어"], ["settings", "⚙️"],
+  ["home", "홈"], ["progress", "성장"], ["english", "영어"], ["album", "앨범"], ["search", "검색"], ["settings", "⚙️"],
 ];
 
 function renderTabs() {
@@ -20,7 +22,7 @@ function renderTabs() {
   }
 }
 
-const ROUTES = { home: viewCalendar, calendar: viewCalendar, progress: viewProgress, english: viewEnglish, settings: viewSettings };
+const ROUTES = { home: viewCalendar, calendar: viewCalendar, progress: viewProgress, english: viewEnglish, album: viewAlbum, search: viewSearch, settings: viewSettings };
 async function route() {
   renderTabs();
   const key = (location.hash.slice(1) || new URLSearchParams(location.search).get("view") || "home").split("?")[0];
