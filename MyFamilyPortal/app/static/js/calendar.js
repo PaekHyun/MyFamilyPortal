@@ -13,7 +13,7 @@ const calName = (cid) => {
   if (CAL.labels[cid]) return CAL.labels[cid];
   const i = CAL.catalog.findIndex((c) => c.id === cid);
   if (i >= 0) return CAL.catalog[i].name || "캘린더";
-  return "@" in cid ? cid.split("@")[0].slice(0, 12) + "…" : cid;
+  return cid.includes("@") ? cid.split("@")[0].slice(0, 12) + "…" : cid;
 };
 // 일정이 해당 날짜에 걸쳐 있는지(기간 일정 포함). 날짜는 YYYY-MM-DD 문자열 비교.
 const coversDate = (e, ds) => {
