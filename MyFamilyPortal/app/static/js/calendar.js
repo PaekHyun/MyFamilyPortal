@@ -48,7 +48,7 @@ export async function viewCalendar() {
   const d = await api(`/calendar/events?from=${from}&to=${to}T23:59`);
   const kd = await api("/calendar/key-dates");
   const cat = await api("/calendar/calendars").catch(() => ({ catalog: [] }));
-  CAL.catalog = (cat.catalog && cat.catalog.length) ? cat.catalog : (cat.discovered || []);
+  CAL.catalog = cat.catalog || [];
   CAL.labels = {};
   CAL.catalog.forEach((c) => { CAL.labels[c.id] = c.name || "캘린더"; });
   const evs = d.events.filter((e) => !CAL.hidden[e.calendar_id]), kds = kd.key_dates;
