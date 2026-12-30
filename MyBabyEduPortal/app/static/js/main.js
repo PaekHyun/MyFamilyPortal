@@ -29,4 +29,10 @@ async function route() {
   try { await fn(); } catch (e) { view().innerHTML = `<div class="card" style="color:var(--warn)">오류: ${esc(e.message)}</div>`; }
 }
 window.addEventListener("hashchange", route);
+// 헤더 로고(🏠 My Baby Edu Portal) 클릭 → 홈. 이미 홈이면 재렌더(새로고침 효과).
+const brand = $("#brand");
+if (brand) brand.onclick = () => {
+  if ((location.hash.slice(1) || "home").split("?")[0] === "home") route();
+  else location.hash = "home";
+};
 route();
