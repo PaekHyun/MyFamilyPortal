@@ -82,7 +82,8 @@
   .cal-week .sun{color:#c0392b}.cal-week .sat{color:#2b6cb0}
   .cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
   .cal-cell{min-height:96px;border:1px solid var(--line);border-radius:16px;padding:6px 7px;background:#fff;cursor:pointer;overflow:hidden;transition:transform .12s, box-shadow .12s;position:relative}
-  .cal-cell .growth-bar{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(to top,rgba(77,166,232,.35),rgba(77,166,232,.12));pointer-events:none}
+  .cal-cell .growth-bar{display:flex;height:8px;border-radius:99px;overflow:hidden;margin:4px 0;background:var(--line);pointer-events:none}
+  .cal-cell .growth-bar span{display:block;height:100%}
   .cal-cell:hover{box-shadow:0 6px 16px rgba(93,64,55,.08);transform:translateY(-2px)}
   .cal-cell.out{opacity:.45}
   .cal-cell.today{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}

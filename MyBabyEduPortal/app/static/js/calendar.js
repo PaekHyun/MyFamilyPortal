@@ -56,7 +56,7 @@ export async function viewCalendar() {
   const growth = {};
   try {
     const gd = await api(`/progress/daily?from=${from}&to=${to}`);
-    (gd.days || []).forEach((day) => { growth[day.date] = day.total; });
+    (gd.days || []).forEach((day) => { growth[day.date] = day; });
   } catch { /* 성장 API 실패 시 바만 생략 */ }
   const td = today();
   const sel = CAL.sel || td;
@@ -163,6 +163,26 @@ const dotColor = (cid) => {
   return ci >= 0 ? CAL_COLORS[ci % CAL_COLORS.length] : "#8899aa";
 };
 
+// 성장 탭(progress.js)과 동일한 과목 팔레트·vivid 규칙
+const GROWTH_PALETTE = ["#a8d8ea", "#c3e8bd", "#f7c5a8", "#d5c6f0", "#f4b8c1",
+  "#f0e2a8", "#bcd5f7", "#e6b8a2", "#b5eadd", "#f2b5d4"];
+const growthVivid = (hex) => {
+  const r = parseInt(hex.slice(1, 3), 16) / 255, g = parseInt(hex.slice(3, 5), 16) / 255, b = parseInt(hex.slice(5, 7), 16) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+  let h = 0, s = 0;
+  if (mx !== mn) {
+    const d = mx - mn;
+    s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h *= 60;
+  }
+  const f = (p, q, t) => { t = ((t % 360) + 360) % 360; if (t < 60) return p + (q - p) * t / 60; if (t < 180) return q; if (t < 210) return p + (q - p) * (240 - t) / 60; return p; };
+  const s2 = Math.max(s, 0.85), l2 = Math.min(Math.max(l, 0.48), 0.58);
+  const q = l2 < 0.5 ? l2 * (1 + s2) : l2 + s2 - l2 * s2, p = 2 * l2 - q;
+  const to = (v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, "0");
+  return `#${to(f(p, q, h + 120))}${to(f(p, q, h))}${to(f(p, q, h - 120))}`;
+};
+
 function cellHTML(dt, out, evs, kds, td, sel, growth) {
   const ds = `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
   const dow = dt.getDay();
@@ -175,12 +195,17 @@ function cellHTML(dt, out, evs, kds, td, sel, growth) {
         return `<div class="ev" data-ev="${esc(e.id)}" data-cal="${ci}" title="${esc(e.summary)}">${(e.attachments && e.attachments.length) ? "📎" : ""}${esc(e.summary || "(제목없음)")}</div>`;
       }).join("");
   const more = (!narrow && dayEvs.length > 3) ? `<div class="tag">+${dayEvs.length - 3}</div>` : "";
-  const g = growth ? growth[ds] : null;
-  const gHtml = (g != null && g > 0)
-    ? `<div class="growth-bar" style="height:${Math.min(g, 1) * 50}%" title="매일 성장 ${g} (1.0 = 만근)"></div>` : "";
+  // 첫째 줄: 가로 성장 바(1.0 = 셀 너비의 절반, 과목별 스택). 둘째 줄부터 일정.
+  const day = growth ? growth[ds] : null;
+  const gHtml = (day && day.total > 0)
+    ? `<div class="growth-bar" title="매일 성장 ${day.total} (1.0 = 만근)">${day.items.map((it, j) => {
+        if (!(it.units > 0)) return "";
+        const col = day.has_eval ? growthVivid(GROWTH_PALETTE[j % GROWTH_PALETTE.length]) : GROWTH_PALETTE[j % GROWTH_PALETTE.length];
+        return `<span style="width:${Math.min(it.units, 1) * 50}%;background:${col}" title="${esc(it.name)} ${it.value}"></span>`;
+      }).join("")}</div>` : "";
   const cls = ["cal-cell", out ? "out" : "", ds === td ? "today" : "", ds === sel ? "sel" : ""].filter(Boolean).join(" ");
   const col = dow === 0 ? "color:#c0392b" : dow === 6 ? "color:#2b6cb0" : "";
-  return `<div class="${cls}" data-date="${ds}"><div class="dnum" style="${col}">${dt.getDate()}</div>${evHtml}${more}${gHtml}</div>`;
+  return `<div class="${cls}" data-date="${ds}"><div class="dnum" style="${col}">${dt.getDate()}</div>${gHtml}${evHtml}${more}</div>`;
 }
 
 function openEventDialog(dateStr) {
