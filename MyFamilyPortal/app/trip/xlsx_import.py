@@ -388,8 +388,13 @@ def _register_trip(trip: dict, force: bool = False) -> tuple[str, int | None]:
     if ex:
         if not force:
             return ("skipped", ex["id"])
-        with db.tx() as c:                       # force: 기존 여행 삭제(사진 파일은 trips.delete_trip과 동일 정책)
+        photos = db.query("SELECT rel_path, thumb_path FROM trip_photos WHERE trip_id=?", (ex["id"],))
+        with db.tx() as c:                       # force: 기존 여행 삭제(사진 파일 포함)
             c.execute("DELETE FROM trips WHERE id=?", (ex["id"],))
+        for ph in photos:
+            for rel in (ph["rel_path"], ph["thumb_path"]):
+                if rel:
+                    utils.delete_file(rel)
     cities = trip.get("cities") or []
     members = trip.get("members") or []
     with db.tx() as c:
