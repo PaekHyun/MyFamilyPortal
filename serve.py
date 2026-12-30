@@ -1,13 +1,13 @@
 """두 포탈 실행 진입점 (저장소 루트에서 실행).
 
 사용:
-    python serve.py                    # Family HTTP  http://0.0.0.0:8990
-    python serve.py --https            # Family HTTPS https://<LAN-IP>:8990
-    python serve.py --https --edu      # Edu    HTTPS https://<LAN-IP>:8789
-    python serve.py --edu --port 9000  # Edu    HTTP  http://0.0.0.0:9000
+    python serve.py                    # Family HTTPS https://<LAN-IP>:8990 (기본)
+    python serve.py --edu              # Edu    HTTPS https://<LAN-IP>:8789
+    python serve.py --http             # Family HTTP  http://0.0.0.0:8990
+    python serve.py --edu --port 9000  # Edu    HTTP  http://0.0.0.0:9000 (기본 HTTPS 끄려면 --http)
     python serve.py https --edu        # 위치 인자 https 도 허용
 
-기본값: --family, HTTP. 포트 기본값은 각 앱 config(PORTAL_PORT env 가능).
+기본값: --family, HTTPS. 포트 기본값은 각 앱 config(PORTAL_PORT env 가능).
 환경변수: PORTAL_HOST / PORTAL_PORT / PORTAL_SSL (앱별로 PORTAL_PORT만 적용됨)
 """
 from __future__ import annotations
@@ -27,7 +27,8 @@ def main() -> int:
     group = ap.add_mutually_exclusive_group()
     group.add_argument("--family", action="store_true", help="MyFamilyPortal (기본값, 8990)")
     group.add_argument("--edu", action="store_true", help="MyBabyEduPortal (8789)")
-    ap.add_argument("--https", action="store_true", help="자체 서명 HTTPS")
+    ap.add_argument("--https", action="store_true", help="자체 서명 HTTPS (기본값)")
+    ap.add_argument("--http", action="store_true", help="HTTP로 실행 (기본 HTTPS 끄기)")
     ap.add_argument("--port", type=int, default=None, help="포트 오버라이드")
     ap.add_argument("--host", default=None, help="바인딩 주소 오버라이드 (기본 0.0.0.0)")
     args = ap.parse_args()
@@ -38,7 +39,7 @@ def main() -> int:
         print(f"오류: 앱 폴더를 찾을 수 없습니다: {app_dir}")
         return 1
 
-    https = args.https or (args.legacy or "").lower() in ("https", "ssl", "lan")
+    https = not args.http  # 기본 HTTPS; --http로만 끈다.
     if https:
         os.environ["PORTAL_SSL"] = "1"
     if args.port:
