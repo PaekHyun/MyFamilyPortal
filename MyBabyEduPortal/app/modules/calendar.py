@@ -22,6 +22,13 @@ def list_events(from_: str | None = Query(None, alias="from"),
                 to: str | None = None, calendar: str | None = None):
     sql = "SELECT * FROM calendar_events WHERE status != 'cancelled'"
     params: list = []
+    # Edu는 JSON의 calendar_ids.main(학원 캘린더)+로컬 일정만 표시한다.
+    # Old DB에서 복사된 Family 일정이 DB에 남아 있어도 화면에는 노출하지 않는다.
+    if not calendar:
+        allowed = set(gcal.main_calendar_ids()) | {"local"}
+        ph = ",".join("?" * len(allowed))
+        sql += f" AND (calendar_id IS NULL OR calendar_id IN ({ph}))"
+        params.extend(sorted(allowed))
     if from_:
         sql += " AND (end_at IS NULL OR end_at >= ?)"
         params.append(from_)
