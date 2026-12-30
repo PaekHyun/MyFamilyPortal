@@ -388,6 +388,25 @@ def template_xlsx():
                     headers={"Content-Disposition": "attachment; filename=travel-template.xlsx"})
 
 
+@router.get("/{tid}/export.xlsx")
+def export_trip_xlsx(tid: int):
+    """여행 1건을 파서와 왕복 가능한 엑셀로 내보내기(수정 후 다시 업로드 가능)."""
+    try:
+        from ..trip.export_xlsx import build_export_bytes
+    except ImportError as e:
+        raise HTTPException(503, f"서버에 openpyxl이 설치되어 있지 않아요 ({type(e).__name__})")
+    try:
+        data = build_export_bytes(tid)
+    except LookupError:
+        raise HTTPException(404, "여행을 찾을 수 없습니다")
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(500, f"엑셀 내보내기 실패 — {type(e).__name__}: {e}")
+    t = db.query_one("SELECT title FROM trips WHERE id=?", (tid,))
+    fname = utils.safe_name((t["title"] if t else f"trip-{tid}") + ".xlsx")
+    return Response(content=data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+
+
 @router.post("/import")
 async def import_xlsx(file: UploadFile = File(...), trip_type: str = "auto", force: bool = False):
     """여행 일정 엑셀 파일 업로드 임포트(웹) — CLI(python -m app.trip.xlsx_import)와 동일 파서.
@@ -523,7 +542,7 @@ def create_trip(payload: dict):
 
 
 _TRIP_FIELDS = ("title", "start_date", "end_date", "trip_type", "regions", "transport",
-                "lodging", "total_cost", "cover_file", "notes", "sort_order")
+                "lodging", "total_cost", "cover_file", "notes", "sort_order", "locked")
 
 
 @router.patch("/{tid}")
@@ -537,6 +556,8 @@ def update_trip(tid: int, payload: dict):
     for f in _TRIP_FIELDS:
         if f in payload:
             sets.append(f"{f} = ?"); params.append(payload[f])
+    if "locked" in payload:
+        payload["locked"] = 1 if payload["locked"] in (True, 1, "1", "true") else 0
     if "trip_type" in payload and payload["trip_type"] not in _TRIP_TYPES:
         payload["trip_type"] = "domestic"
     if "cities" in payload:

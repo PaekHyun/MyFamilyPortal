@@ -384,7 +384,10 @@ async function viewTripDetail(tid) {
           ${t.dday ? `<span class="pill">${esc(t.dday)}</span>` : ""}
           <span class="tag">${t.trip_type === "overseas" ? "✈️ 해외" : "🇰🇷 국내"}</span>
         </div>
-        <span class="row" style="gap:6px">
+        <span class="row" style="gap:6px;align-items:center">
+          <label class="muted" style="display:flex;gap:4px;align-items:center;cursor:pointer" title="체크하면 엑셀 재업로드로 덮어써지지 않아요">
+            <input type="checkbox" id="tpLock" ${t.locked ? "checked" : ""} /> 🔒 잠금</label>
+          <button class="ghost" id="tpXlsx">📊 엑셀 내보내기</button>
           <button class="ghost" id="tpPdf">📄 PDF</button>
           <button class="ghost" id="tpPrint">🖨 인쇄</button>
           <button class="ghost" id="tpEdit">✏️ 여행 수정</button>
@@ -552,6 +555,22 @@ async function viewTripDetail(tid) {
     backToList();
   };
   $("#tpActAdd").onclick = () => openActDialog(tid, null, days.length ? days[days.length - 1] : null);
+  $("#tpLock").onchange = async (ev) => {
+    try {
+      await patch(`/trips/${tid}`, { locked: ev.target.checked ? 1 : 0 });
+    } catch (e) { alert("잠금 설정 실패: " + (e.message || e)); ev.target.checked = !ev.target.checked; }
+  };
+  $("#tpXlsx").onclick = async () => {
+    try {
+      const res = await fetch(`${API}/trips/${tid}/export.xlsx`);
+      if (!res.ok) throw new Error("내보내기 실패 (" + res.status + ")");
+      const blob = await res.blob();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${t.title || "trip"}.xlsx`;
+      document.body.appendChild(a); a.click(); a.remove();
+    } catch (e) { alert("엑셀 내보내기 실패: " + (e.message || e)); }
+  };
   $("#tpPdf").onclick = async () => {
     const btn = $("#tpPdf"); btn.disabled = true; btn.textContent = "PDF 만드는 중…";
     try {

@@ -383,13 +383,13 @@ def _register_trip(trip: dict, force: bool = False) -> tuple[str, int | None]:
     title, start = trip["title"], trip["start"]
     if not title or not start:
         return ("skipped", None)
-    ex = db.query_one("SELECT id FROM trips WHERE source='xlsx' AND title=? AND start_date=?",
-                      (title, start.isoformat()))
+    ex = db.query_one("SELECT id, locked FROM trips WHERE title=? AND start_date=?", (title, start.isoformat()))
     if ex:
-        if not force:
+        if ex["locked"]:
             return ("skipped", ex["id"])
+        # 잠금이 꺼진 기존 여행(수동 빈 일정 포함)은 덮어쓴다.
         photos = db.query("SELECT rel_path, thumb_path FROM trip_photos WHERE trip_id=?", (ex["id"],))
-        with db.tx() as c:                       # force: 기존 여행 삭제(사진 파일 포함)
+        with db.tx() as c:                       # 기존 여행 삭제(사진 파일 포함)
             c.execute("DELETE FROM trips WHERE id=?", (ex["id"],))
         for ph in photos:
             for rel in (ph["rel_path"], ph["thumb_path"]):
@@ -400,13 +400,13 @@ def _register_trip(trip: dict, force: bool = False) -> tuple[str, int | None]:
     with db.tx() as c:
         cur = c.execute(
             "INSERT INTO trips(title, start_date, end_date, trip_type, regions, cities, transport, "
-            "lodging, total_cost, members, notes, memo, source, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "lodging, total_cost, members, notes, memo, source, locked, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (title, start.isoformat(), (trip.get("end") or start).isoformat(),
              trip.get("trip_type", "domestic"), trip.get("regions"),
              json.dumps(cities, ensure_ascii=False), trip.get("transport"),
              trip.get("lodging"), trip.get("total_cost"),
              json.dumps(members, ensure_ascii=False), trip.get("notes"), trip.get("memo"),
-             "xlsx", utils.now_iso()))
+             "xlsx", 1, utils.now_iso()))
         tid = cur.lastrowid
         for d, w in (trip.get("weather") or {}).items():
             c.execute("INSERT OR REPLACE INTO trip_weather(trip_id, date, weather) VALUES (?,?,?)", (tid, d, w))

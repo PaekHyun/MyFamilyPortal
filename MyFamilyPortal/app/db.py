@@ -549,6 +549,7 @@ def migrate() -> None:
         conn.executescript(_filtered_schema())
         # 기존 DB에 누락된 컬럼 보강(멱등)
         _add_column_if_missing(conn, "trips", "memo", "TEXT")
+        _add_column_if_missing(conn, "trips", "locked", "INTEGER DEFAULT 0")
         _add_column_if_missing(conn, "diary_kid_entries", "cover_media_id", "INTEGER")
         # trip_places.date NOT NULL → nullable 재구축(맛집·숙소 날짜 선택 등록)
         try:
