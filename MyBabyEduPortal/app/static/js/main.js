@@ -9,7 +9,7 @@ import { viewArtworks } from "./artworks.js";
 import { viewSearch } from "./search.js";
 
 const TABS = [
-  ["home", "홈"], ["english", "영어"], ["progress", "성장"], ["artworks", "🎨 작품"], ["album", "앨범"], ["search", "검색"], ["settings", "⚙️"],
+  ["home", "🏠 홈"], ["english", "🔤 영어"], ["progress", "📈 성장"], ["artworks", "🎨 작품"], ["album", "📖 앨범"], ["search", "🔍 검색"], ["settings", "⚙️ 설정"],
 ];
 
 function renderTabs() {

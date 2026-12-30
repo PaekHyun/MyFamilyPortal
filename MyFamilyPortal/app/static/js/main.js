@@ -13,9 +13,9 @@ import { viewTrips } from "./trips.js";
 import { viewSettings } from "./settings.js";
 
 const TABS = [
-  ["home", "홈"], ["calendar", "캘린더"], ["kid", "아이 일기"], ["parents", "부모 일기"],
-["board", "게시판"], ["notes", "노트"],
-  ["search", "검색"], ["album", "앨범"], ["trips", "여행"], ["settings", "⚙️"],
+  ["home", "🏠 홈"], ["calendar", "📅 캘린더"], ["kid", "🖍 아이 일기"], ["parents", "👨‍👩‍👧 부모 일기"],
+["board", "💬 게시판"], ["notes", "📝 노트"],
+  ["search", "🔍 검색"], ["album", "📖 앨범"], ["trips", "✈️ 여행"], ["settings", "⚙️ 설정"],
 ];
 
 function renderTabs() {

@@ -84,8 +84,10 @@ async function renderArtworks(cats) {
   v.innerHTML = `
     <div class="card" style="margin-bottom:12px">
       <h3 style="margin:0">🎨 작품</h3>
-      <div class="row" style="margin-top:10px;flex-wrap:wrap">${cats.map((c) =>
-        `<button class="${c.id === _st.cat ? "active" : ""}" data-cat="${c.id}">${esc(c.name)}</button>`).join("")}</div>
+      <div class="row" style="margin-top:10px;flex-wrap:wrap">${cats.map((c) => {
+        const sel = c.id === _st.cat;
+        return `<button data-cat="${c.id}" style="padding:8px 16px;border-radius:999px;border:1.5px solid ${sel ? "var(--accent)" : "var(--line)"};background:${sel ? "var(--accent)" : "var(--card2,#f4f8fb)"};color:${sel ? "#fff" : "inherit"};font-weight:${sel ? "700" : "400"};box-shadow:${sel ? "0 2px 8px rgba(77,166,232,.45)" : "none"}">${esc(c.name)}${sel ? " ✓" : ""}</button>`;
+      }).join("")}</div>
       <div class="row" style="margin-top:10px;flex-wrap:wrap;align-items:center">
         ${viewOpts.map(([k, l]) => `<button class="ghost ${_st.view === k ? "active" : ""}" data-view="${k}">${l}</button>`).join("")}
         <button class="primary" id="awNew">＋ 새 작품</button>
