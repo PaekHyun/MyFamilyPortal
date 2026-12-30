@@ -403,8 +403,9 @@ def export_trip_xlsx(tid: int):
         raise HTTPException(500, f"엑셀 내보내기 실패 — {type(e).__name__}: {e}")
     t = db.query_one("SELECT title FROM trips WHERE id=?", (tid,))
     fname = utils.safe_name((t["title"] if t else f"trip-{tid}") + ".xlsx")
+    from urllib.parse import quote as _quote
     return Response(content=data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+                    headers={"Content-Disposition": f"attachment; filename=\"trip-{tid}.xlsx\"; filename*=UTF-8''{_quote(fname)}"})
 
 
 @router.post("/import")
