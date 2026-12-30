@@ -285,6 +285,18 @@ def cleanup_orphan_files() -> dict:
     빈 폴더는 bottom-up rmdir(모듈 루트 유지). 정리 건수 반환.
     """
     counts = {"calendar": 0, "kid": 0, "parents": 0, "dead_rows": 0, "stray_files": 0, "dirs": 0}
+    # 안전장치: 참조 행이 하나도 없는 DB(신규/잘못 복사된 DB)에서는 파일을 건드리지 않는다.
+    # 공유 NAS에서 미디어 행이 없는 앱이 stray 정리를 돌면 실제 파일이 전부 삭제된다.
+    try:
+        _tables = {r[0] for r in db.query("SELECT name FROM sqlite_master WHERE type='table'")}
+        _refs = 0
+        for _tbl in ("diary_kid_media", "diary_parents_media", "calendar_attachments"):
+            if _tbl in _tables:
+                _refs += db.query_one(f"SELECT COUNT(*) AS c FROM {_tbl}")["c"]
+    except Exception:  # noqa: BLE001
+        return counts
+    if _refs == 0:
+        return counts
 
     def sweep(sql: str, table: str) -> int:
         n = 0

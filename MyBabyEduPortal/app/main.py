@@ -70,11 +70,8 @@ async def _auto_sync_loop():
                 await _asyncio.sleep(60)
                 continue
             if not gcal.is_connected():
-                # 구글 미연결: 자동 동기화는 생략 — 고아 파일 정리(B안)만 60초 주기로 돈다
-                try:
-                    await _asyncio.to_thread(cal_mod.cleanup_orphan_files)
-                except Exception:
-                    pass
+                # 구글 미연결: 자동 동기화·고아 파일 정리 모두 생략.
+                # (미연결 상태에서 정리를 돌리면 참조 행이 없는 DB가 공유 NAS 파일을 삭제할 수 있다.)
                 await _asyncio.sleep(60)
                 continue
             await _asyncio.sleep(minutes * 60)
