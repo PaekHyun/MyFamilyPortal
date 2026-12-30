@@ -3,7 +3,7 @@
 기본은 HTTP, PORTAL_SSL=1 이면 자체 서명 HTTPS(모바일 마이크·HTTPS-First 대응).
 
 사용(저장소 루트에서):
-    python serve.py                 # HTTP  http://127.0.0.1:8789
+    python serve.py                 # HTTP  http://0.0.0.0:8789 (LAN 전체)
     python serve.py https           # HTTPS https://<LAN-IP>:8789  (0.0.0.0 바인딩)
     set PORTAL_SSL=1 & python serve.py   (Windows)
 
