@@ -93,28 +93,32 @@ async function enPages(st) {
   const bookName = (books.books.find((b) => b.id === p.book_id) || {}).name || "(책)";
   // 오른쪽 트리: 시리즈 > 책 > (펼치면 페이지 작은 썸네일)
   // 펼침/접힘은 트리 영역(#enTree)만 다시 그린다 — enLearn() 전체 재렌더(화면 깜빡임·썸네일 재로드 방지)
+  // 펼침/접힘은 DOM을 다시 그리지 않고 패널 display만 토글한다(썸네일 재로드·깜빡임 방지).
+  // 기본은 전부 접힘. 현재 페이지 강조는 렌더 시에만 표시한다.
   const renderTree = () => series.series.map((s) => {
     const bs = books.books.filter((b) => b.series_id === s.id).sort((x, y) => (x.name || "").localeCompare(y.name || ""));
     if (!bs.length) return "";
-    const open = ENPLAYERS[s.id] === true || bs.some((b) => list.some((x) => x.book_id === b.id && x.id === p.id));
-    return `<div style="margin-top:4px"><button class="ghost" data-src="${s.id}" style="padding:2px 4px;text-align:left;overflow-wrap:anywhere">${open ? "▾" : "▸"} 📚 ${esc(s.name)}</button>` +
-      (open ? bs.map((b) => {
+    const sOpen = ENPLAYERS[s.id] === true;
+    return `<div style="margin-top:4px"><button class="ghost" data-src="${s.id}" style="padding:2px 4px;text-align:left;overflow-wrap:anywhere">${sOpen ? "▾" : "▸"} 📚 ${esc(s.name)}</button>` +
+      `<div data-panel="s${s.id}" style="display:${sOpen ? "" : "none"}">${bs.map((b) => {
         const bpages = list.filter((x) => x.book_id === b.id).sort((a, z) => (a.page_no || 0) - (z.page_no || 0));
-        const bo = ENBOOKOPEN[b.id] === true || bpages.some((x) => x.id === p.id);
-        return `<div style="margin-left:10px"><button class="ghost" data-book="${b.id}" style="padding:1px 4px;text-align:left;overflow-wrap:anywhere">${bo ? "▾" : "▸"} 📕 ${esc(b.name)}</button>` +
-          (bo ? bpages.map((pg) => `<div style="margin-left:12px;display:flex;align-items:center;gap:6px;padding:1px 0;${String(pg.id) === String(p.id) ? "background:var(--accent-soft);border-radius:6px" : ""}">
+        const bOpen = ENBOOKOPEN[b.id] === true;
+        return `<div style="margin-left:10px"><button class="ghost" data-book="${b.id}" style="padding:1px 4px;text-align:left;overflow-wrap:anywhere">${bOpen ? "▾" : "▸"} 📕 ${esc(b.name)}</button>` +
+          `<div data-panel="b${b.id}" style="display:${bOpen ? "" : "none"}">${bpages.map((pg) => `<div data-pgrow="${pg.id}" style="margin-left:12px;display:flex;align-items:center;gap:6px;padding:1px 0;${String(pg.id) === String(p.id) ? "background:var(--accent-soft);border-radius:6px" : ""}">
             <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:34px;height:26px;object-fit:cover;border-radius:4px" onerror="this.style.visibility='hidden'">
-            <button class="ghost" data-go="${pg.id}" style="padding:1px 4px;text-align:left">${esc(pg.orig_name || ("p" + (pg.page_no || "")))}</button></div>`).join("") : "") + `</div>`;
-      }).join("") : "") + `</div>`;
+            <button class="ghost" data-go="${pg.id}" style="padding:1px 4px;text-align:left">${esc(pg.orig_name || ("p" + (pg.page_no || "")))}</button></div>`).join("")}</div></div>`;
+      }).join("")}</div></div>`;
   }).join("");
+  const togglePanel = (btn, key, store) => {
+    store[key] = !store[key];
+    const panel = btn.parentElement.querySelector(`[data-panel="${key}"]`);
+    if (panel) panel.style.display = store[key] ? "" : "none";
+    btn.childNodes[0].textContent = store[key] ? "▾ " : "▸ ";
+  };
   const bindTree = () => {
     const treeBox = $("#enTree"); if (!treeBox) return;
-    treeBox.querySelectorAll("button[data-src]").forEach((b) => b.onclick = () => {
-      const id = b.dataset.src; ENPLAYERS[id] = !ENPLAYERS[id]; treeBox.innerHTML = renderTree(); bindTree();
-    });
-    treeBox.querySelectorAll("[data-book]").forEach((b) => b.onclick = () => {
-      ENBOOKOPEN[b.dataset.book] = !ENBOOKOPEN[b.dataset.book]; treeBox.innerHTML = renderTree(); bindTree();
-    });
+    treeBox.querySelectorAll("button[data-src]").forEach((b) => b.onclick = () => togglePanel(b, "s" + b.dataset.src, ENPLAYERS));
+    treeBox.querySelectorAll("[data-book]").forEach((b) => b.onclick = () => togglePanel(b, "b" + b.dataset.book, ENBOOKOPEN));
     treeBox.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => {
       const i2 = list.findIndex((x) => String(x.id) === String(b.dataset.go)); if (i2 >= 0) { ENPAGE = i2; enLearn(); }
     });
