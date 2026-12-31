@@ -99,8 +99,8 @@ async function enPages(st) {
     const open = ENPLAYERS[s.id] === true || bs.some((b) => list.some((x) => x.book_id === b.id && x.id === p.id));
     return `<div style="margin-top:4px"><button class="ghost" data-src="${s.id}" style="padding:2px 4px;text-align:left;overflow-wrap:anywhere">${open ? "▾" : "▸"} 📚 ${esc(s.name)}</button>` +
       (open ? bs.map((b) => {
-        const bo = ENBOOKOPEN[b.id] === true || bpages.some((x) => x.id === p.id);
         const bpages = list.filter((x) => x.book_id === b.id).sort((a, z) => (a.page_no || 0) - (z.page_no || 0));
+        const bo = ENBOOKOPEN[b.id] === true || bpages.some((x) => x.id === p.id);
         return `<div style="margin-left:10px"><button class="ghost" data-book="${b.id}" style="padding:1px 4px;text-align:left;overflow-wrap:anywhere">${bo ? "▾" : "▸"} 📕 ${esc(b.name)}</button>` +
           (bo ? bpages.map((pg) => `<div style="margin-left:12px;display:flex;align-items:center;gap:6px;padding:1px 0;${String(pg.id) === String(p.id) ? "background:var(--accent-soft);border-radius:6px" : ""}">
             <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:34px;height:26px;object-fit:cover;border-radius:4px" onerror="this.style.visibility='hidden'">
