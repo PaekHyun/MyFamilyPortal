@@ -100,25 +100,26 @@ async function enPages(st) {
     if (!bs.length) return "";
     const sOpen = ENPLAYERS[s.id] === true;
     return `<div style="margin-top:4px"><button class="ghost" data-src="${s.id}" style="padding:2px 4px;text-align:left;overflow-wrap:anywhere"><span class="en-arrow">${sOpen ? "▾" : "▸"}</span> 📚 ${esc(s.name)}</button>` +
-      `<div data-panel="s${s.id}" style="display:${sOpen ? "" : "none"}">${bs.map((b) => {
+      `<div data-panel="s-${s.id}" style="display:${sOpen ? "" : "none"}">${bs.map((b) => {
         const bpages = list.filter((x) => x.book_id === b.id).sort((a, z) => (a.page_no || 0) - (z.page_no || 0));
         const bOpen = ENBOOKOPEN[b.id] === true;
         return `<div style="margin-left:10px"><button class="ghost" data-book="${b.id}" style="padding:1px 4px;text-align:left;overflow-wrap:anywhere"><span class="en-arrow">${bOpen ? "▾" : "▸"}</span> 📕 ${esc(b.name)}</button>` +
-          `<div data-panel="b${b.id}" style="display:${bOpen ? "" : "none"}">${bpages.map((pg) => `<div data-pgrow="${pg.id}" style="margin-left:12px;display:flex;align-items:center;gap:6px;padding:1px 0;${String(pg.id) === String(p.id) ? "background:var(--accent-soft);border-radius:6px" : ""}">
+          `<div data-panel="b-${b.id}" style="display:${bOpen ? "" : "none"}">${bpages.map((pg) => `<div data-pgrow="${pg.id}" style="margin-left:12px;display:flex;align-items:center;gap:6px;padding:1px 0;${String(pg.id) === String(p.id) ? "background:var(--accent-soft);border-radius:6px" : ""}">
             <img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:34px;height:26px;object-fit:cover;border-radius:4px" onerror="this.style.visibility='hidden'">
             <button class="ghost" data-go="${pg.id}" style="padding:1px 4px;text-align:left">${esc(pg.orig_name || ("p" + (pg.page_no || "")))}</button></div>`).join("")}</div></div>`;
       }).join("")}</div></div>`;
   }).join("");
-  const togglePanel = (btn, key, store) => {
-    store[key] = !store[key];
-    const panel = btn.parentElement.querySelector(`[data-panel="${key}"]`);
-    if (panel) panel.style.display = store[key] ? "" : "none";
-    const arrow = btn.querySelector(".en-arrow"); if (arrow) arrow.textContent = store[key] ? "▾" : "▸";
+  const togglePanel = (btn, store, id) => {
+    store[id] = !store[id];
+    const prefix = btn.hasAttribute("data-src") ? "s" : "b";
+    const panel = btn.parentElement.querySelector(`[data-panel="${prefix}-${id}"]`);
+    if (panel) panel.style.display = store[id] ? "" : "none";
+    const arrow = btn.querySelector(".en-arrow"); if (arrow) arrow.textContent = store[id] ? "▾" : "▸";
   };
   const bindTree = () => {
     const treeBox = $("#enTree"); if (!treeBox) return;
-    treeBox.querySelectorAll("button[data-src]").forEach((b) => b.onclick = () => togglePanel(b, "s" + b.dataset.src, ENPLAYERS));
-    treeBox.querySelectorAll("[data-book]").forEach((b) => b.onclick = () => togglePanel(b, "b" + b.dataset.book, ENBOOKOPEN));
+    treeBox.querySelectorAll("button[data-src]").forEach((b) => b.onclick = () => togglePanel(b, ENPLAYERS, b.dataset.src));
+    treeBox.querySelectorAll("[data-book]").forEach((b) => b.onclick = () => togglePanel(b, ENBOOKOPEN, b.dataset.book));
     treeBox.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => {
       const i2 = list.findIndex((x) => String(x.id) === String(b.dataset.go)); if (i2 >= 0) { ENPAGE = i2; enLearn(); }
     });
