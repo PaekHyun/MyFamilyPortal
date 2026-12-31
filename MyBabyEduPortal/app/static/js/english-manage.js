@@ -138,7 +138,7 @@ export async function enManage() {
         return `<div class="row" style="align-items:center;padding:2px 0">
         ${mf ? `<span class="tag" title="원본 페이지: ${mf.join(", ")}">🔗 합친 페이지 (${mf.length}개)</span>`
              : `<img class="thumb" data-src="${API}/english/pages/${pg.id}/image" src="${API}/english/pages/${pg.id}/image" style="width:44px;height:44px;object-fit:cover;border-radius:6px" onerror="this.onerror=null;this.src+='&_r='+Date.now()">`}
-        ${!isPic && !mf ? `<input type="checkbox" class="enMergeCk" data-pid="${pg.id}" data-text="${esc((pg.ocr_text || pg.text_en || "").slice(0, 60))}" style="width:auto" aria-label="합치기 선택">` : ""}
+        ${!isPic && !mf ? `<input type="checkbox" class="enMergeCk" data-pid="${pg.id}" data-name="${esc(pg.orig_name || ("페이지 " + pg.page_no))}" data-text="${esc((pg.ocr_text || pg.text_en || "").slice(0, 60))}" style="width:auto" aria-label="합치기 선택">` : ""}
         <span>${esc(pg.orig_name || pg.text_en || pg.ocr_text || ("페이지 " + pg.page_no))}</span>
         ${mf ? `<span class="muted" style="margin-left:6px">원본: ${mf.map((id) => "페이지 " + id).join(", ")}</span>` : ""}
         ${!isPic ? `<span class="muted" style="margin-left:6px">${pg.ocr_text ? esc(pg.ocr_text.slice(0, 40)) : "(텍스트 없음)"}</span>` : ""}</div>`; }).join("") || "<div class='muted'>페이지 없음</div>"}</div>`;
@@ -152,7 +152,7 @@ export async function enManage() {
       box.querySelectorAll(".enMergeCk").forEach((ck) => ck.onchange = ckRefresh);
       const mb = $("#enMergeBtn");
       if (mb) mb.onclick = () => {
-        const picked = [...box.querySelectorAll(".enMergeCk:checked")].map((ck) => ({ pid: ck.dataset.pid, text: ck.dataset.text }));
+        const picked = [...box.querySelectorAll(".enMergeCk:checked")].map((ck) => ({ pid: ck.dataset.pid, name: ck.dataset.name, text: ck.dataset.text }));
         const mbox = $("#enMergeBox"); if (!mbox) return;
         const draw = () => {
           mbox.innerHTML = `<div class="card"><b>합칠 순서</b>
@@ -161,7 +161,7 @@ export async function enManage() {
             <div style="margin:6px 0">${picked.map((p, i) => `<div class="row" style="padding:3px 0">
             <button class="ghost" data-up="${i}" ${i === 0 ? "disabled" : ""}>↑</button>
             <button class="ghost" data-dn="${i}" ${i === picked.length - 1 ? "disabled" : ""}>↓</button>
-            <span style="flex:1">${i + 1}. ${esc(p.text || "(텍스트 없음)")}</span></div>`).join("")}</div>
+            <span style="flex:1">${i + 1}. <b>${esc(p.name || "")}</b> <span class="muted">${esc(p.text || "(텍스트 없음)")}</span></span></div>`).join("")}</div>
             <div class="row"><button class="primary" id="enMergeGo">이 순서대로 합치기</button>
             <button class="ghost" id="enMergeCancel">취소</button></div>
             <div id="enMergeProg" class="muted" style="margin-top:6px"></div></div>`;
