@@ -8,6 +8,9 @@ from __future__ import annotations
 import asyncio
 import difflib
 import json
+import threading
+import uuid
+from pathlib import Path
 import os
 import re
 
@@ -213,18 +216,32 @@ def list_pages(book_id: int | None = None, kind: str | None = None):
     return {"pages": [dict(r) for r in db.query(sql + " ORDER BY id", tuple(params))]}
 
 
-@router.post("/pages/merge")
-def merge_pages(payload: dict):
-    """따라 읽기 페이지들을 순서대로 합쳐 새 텍스트 페이지 생성(원본 유지).
+def _merged_cover_png(names: list[str]) -> bytes:
+    """합친 페이지 표지: 원본 파일명을 줄 단위로 적은 그림(PIL)."""
+    import io as _io
+    from PIL import Image, ImageDraw, ImageFont
+    W, H = 640, max(200, 90 + 56 * max(1, len(names)))
+    img = Image.new("RGB", (W, H), (245, 249, 255))
+    d = ImageDraw.Draw(img)
+    d.rectangle([0, 0, W, 58], fill=(77, 166, 232))
+    font = ImageFont.load_default()
+    for cand in (Path(__file__).resolve().parents[2] / "fonts" / "Paperlogy-5-Medium.ttf",
+                 Path("C:/Windows/Fonts/malgun.ttf")):
+        try:
+            font = ImageFont.truetype(str(cand), 30)
+            break
+        except Exception:  # noqa: BLE001
+            pass
+    d.text((24, 14), "🔗 합친 페이지", fill=(255, 255, 255), font=font)
+    y = 84
+    for n in names:
+        d.text((32, y), n, fill=(51, 51, 51), font=font)
+        y += 56
+    buf = _io.BytesIO(); img.save(buf, format="PNG"); return buf.getvalue()
 
-    영어 텍스트는 복사본으로 고정하고, 번역은 LLM으로 새로(실패 시 개별 번역 연결 폴백),
-    TTS는 합친 텍스트로 새로 합성한다.
-    """
-    page_ids = [int(x) for x in (payload.get("page_ids") or [])]
-    if len(page_ids) < 2:
-        raise HTTPException(400, "2개 이상 페이지를 선택하세요")
-    if len(page_ids) > 10:
-        raise HTTPException(400, "한 번에 합칠 수 있는 페이지는 최대 10개입니다")
+
+def _do_merge(page_ids, title, step):
+    """합치기 본 작업. step(msg) 콜백으로 진행 단계 보고."""
     rows = []
     for pid in page_ids:
         r = db.query_one("SELECT * FROM english_pages WHERE id=?", (pid,))
@@ -235,13 +252,12 @@ def merge_pages(payload: dict):
         if rows and r["book_id"] != rows[0]["book_id"]:
             raise HTTPException(400, "같은 책의 페이지끼리만 합칠 수 있습니다")
         rows.append(r)
-    if len({r["book_id"] for r in rows}) != 1:
-        raise HTTPException(400, "같은 책의 페이지끼리만 합칠 수 있습니다")
     texts = [(r["ocr_text"] or r["text_en"] or "").strip() for r in rows]
     if any(not x for x in texts):
         raise HTTPException(400, "영어 텍스트가 없는 페이지가 있습니다(OCR 먼저 확인)")
     en = " ".join(texts)
     book_id = rows[0]["book_id"]
+    step("번역 중…")
     ko = ""
     try:
         from .. import llm
@@ -251,17 +267,77 @@ def merge_pages(payload: dict):
     if not ko:
         parts = [(r["translation"] or "").strip() for r in rows]
         ko = " ".join(p for p in parts if p)
+    base_title = (title or "").strip() or f"합친 페이지 ({len(rows)}페이지)"
+    # 같은 책 안에 같은 제목이 있으면 (2), (3)… 접미사로 자동 구분
+    final_title, suffix = base_title, 2
+    while db.query_one("SELECT id FROM english_pages WHERE book_id=? AND orig_name=?", (book_id, final_title)):
+        final_title, suffix = f"{base_title} ({suffix})", suffix + 1
     max_no = db.query_one("SELECT MAX(page_no) AS m FROM english_pages WHERE book_id=?", (book_id,))["m"] or 0
+    step("페이지 만드는 중…")
     with db.tx() as c:
         cur = c.execute(
             "INSERT INTO english_pages(book_id, page_no, orig_name, ocr_text, translation, kind, text_en, merged_from, created_at) "
             "VALUES (?,?,?,?,?,?,?,?,?)",
-            (book_id, max_no + 1, f"합친 페이지 ({len(rows)}개)", en, ko, "read", en,
+            (book_id, max_no + 1, final_title, en, ko, "read", en,
              json.dumps(page_ids), utils.now_iso()))
         pid = cur.lastrowid
+    step("표지 그림 만드는 중…")
+    names = [(r["orig_name"] or f"페이지 {r['page_no']}") for r in rows]
+    try:
+        meta = utils.save_upload("english", f"merged-{pid}.png", _merged_cover_png(names), "merged", str(pid))
+        with db.tx() as c:
+            c.execute("UPDATE english_pages SET image_path=? WHERE id=?", (meta["rel_path"], pid))
+    except Exception:  # noqa: BLE001
+        pass  # 표지 실패해도 합치기는 성공으로 본다
+    step("TTS 생성 중…")
     row = db.query_one("SELECT * FROM english_pages WHERE id=?", (pid,))
     audio_ok = _regen_tts(dict(row), en)
-    return {"id": pid, "ok": True, "ocr_text": en, "translation": ko, "audio": audio_ok, "merged_from": page_ids}
+    return {"id": pid, "ok": True, "ocr_text": en, "translation": ko, "audio": audio_ok,
+            "merged_from": page_ids, "title": final_title}
+
+
+_MERGE_JOBS: dict = {}
+_MERGE_LOCK = threading.Lock()
+
+
+def _merge_worker(job_id: str, page_ids, title):
+    import traceback as _tb
+    def set_step(msg):
+        with _MERGE_LOCK:
+            if job_id in _MERGE_JOBS:
+                _MERGE_JOBS[job_id]["step"] = msg
+    try:
+        result = _do_merge(page_ids, title, set_step)
+        with _MERGE_LOCK:
+            _MERGE_JOBS[job_id].update(state="done", step="완료", result=result)
+    except Exception as e:  # noqa: BLE001
+        with _MERGE_LOCK:
+            _MERGE_JOBS[job_id].update(state="error", step=str(e)[:200] or type(e).__name__)
+
+
+@router.post("/pages/merge")
+def merge_pages(payload: dict):
+    """따라 읽기 페이지 합치기(백그라운드). job_id를 반환하고 상태를 폴링한다."""
+    page_ids = [int(x) for x in (payload.get("page_ids") or [])]
+    if len(page_ids) < 2:
+        raise HTTPException(400, "2개 이상 페이지를 선택하세요")
+    if len(page_ids) > 10:
+        raise HTTPException(400, "한 번에 합칠 수 있는 페이지는 최대 10개입니다")
+    job_id = uuid.uuid4().hex[:12]
+    with _MERGE_LOCK:
+        _MERGE_JOBS[job_id] = {"state": "running", "step": "시작 중…", "result": None}
+    threading.Thread(target=_merge_worker, args=(job_id, page_ids, payload.get("title")),
+                     daemon=True).start()
+    return {"job_id": job_id}
+
+
+@router.get("/pages/merge/{job_id}")
+def merge_status(job_id: str):
+    with _MERGE_LOCK:
+        job = _MERGE_JOBS.get(job_id)
+    if not job:
+        raise HTTPException(404, "작업이 없습니다(서버 재시작됐을 수 있음)")
+    return {"state": job["state"], "step": job["step"], "result": job.get("result")}
 
 
 @router.post("/pages")

@@ -154,21 +154,40 @@ export async function enManage() {
         const picked = [...box.querySelectorAll(".enMergeCk:checked")].map((ck) => ({ pid: ck.dataset.pid, text: ck.dataset.text }));
         const mbox = $("#enMergeBox"); if (!mbox) return;
         const draw = () => {
-          mbox.innerHTML = `<div class="card"><b>합칠 순서</b><div style="margin:6px 0">${picked.map((p, i) => `<div class="row" style="padding:3px 0">
+          mbox.innerHTML = `<div class="card"><b>합칠 순서</b>
+            <div class="row" style="margin:6px 0"><span class="muted">제목</span>
+              <input class="grow" id="enMergeTitle" value="합친 페이지 (${picked.length}페이지)"></div>
+            <div style="margin:6px 0">${picked.map((p, i) => `<div class="row" style="padding:3px 0">
             <button class="ghost" data-up="${i}" ${i === 0 ? "disabled" : ""}>↑</button>
             <button class="ghost" data-dn="${i}" ${i === picked.length - 1 ? "disabled" : ""}>↓</button>
             <span style="flex:1">${i + 1}. ${esc(p.text || "(텍스트 없음)")}</span></div>`).join("")}</div>
             <div class="row"><button class="primary" id="enMergeGo">이 순서대로 합치기</button>
-            <button class="ghost" id="enMergeCancel">취소</button></div></div>`;
+            <button class="ghost" id="enMergeCancel">취소</button></div>
+            <div id="enMergeProg" class="muted" style="margin-top:6px"></div></div>`;
           mbox.querySelectorAll("[data-up]").forEach((b) => b.onclick = () => { const i = +b.dataset.up; [picked[i - 1], picked[i]] = [picked[i], picked[i - 1]]; draw(); });
           mbox.querySelectorAll("[data-dn]").forEach((b) => b.onclick = () => { const i = +b.dataset.dn; [picked[i + 1], picked[i]] = [picked[i], picked[i + 1]]; draw(); });
           $("#enMergeCancel").onclick = () => { mbox.innerHTML = ""; };
           $("#enMergeGo").onclick = async () => {
+            const go = $("#enMergeGo"), prog = $("#enMergeProg");
+            const title = ($("#enMergeTitle").value || "").trim();
+            go.disabled = true; go.textContent = "합치는 중…";
+            const t0 = Date.now();
             try {
-              const res = await post("/english/pages/merge", { page_ids: picked.map((p) => +p.pid) });
-              alert(res.audio ? "합친 페이지를 만들고 TTS까지 생성했습니다." : "합친 페이지를 만들었습니다. (TTS 생성 실패 — 나중에 재생성 가능)");
-              renderBookPages(bid);
-            } catch (e) { alert("합치기 실패: " + (e.message || e)); }
+              const { job_id } = await post("/english/pages/merge", { page_ids: picked.map((p) => +p.pid), title: title || undefined });
+              const tick = setInterval(() => { prog.textContent = `⏳ 합치는 중… ${Math.round((Date.now() - t0) / 1000)}초 경과`; }, 1000);
+              while (true) {
+                const st = await api(`/english/pages/merge/${job_id}`);
+                prog.textContent = `⏳ ${st.step} (${Math.round((Date.now() - t0) / 1000)}초 경과)`;
+                if (st.state === "done") {
+                  clearInterval(tick);
+                  alert(st.result.audio ? "합친 페이지를 만들고 TTS까지 생성했습니다." : "합친 페이지를 만들었습니다. (TTS 생성 실패 — 나중에 재생성 가능)");
+                  renderBookPages(bid);
+                  break;
+                }
+                if (st.state === "error") { clearInterval(tick); throw new Error(st.step || "알 수 없는 오류"); }
+                await new Promise((r) => setTimeout(r, 1000));
+              }
+            } catch (e) { alert("합치기 실패: " + (e.message || e)); go.disabled = false; go.textContent = "이 순서대로 합치기"; }
           };
         };
         draw();
