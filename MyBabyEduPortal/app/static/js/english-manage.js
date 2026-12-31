@@ -118,7 +118,8 @@ export async function enManage() {
     const bid = ENMPBOOK;
     const ser = srs.find((s2) => s2.id === ENMSER) || null;
     const book = bkOf(bid);
-    const pgs = bid ? (await api(`/english/pages?book_id=${bid}`)).pages || [] : [];
+    const pgs = (bid ? (await api(`/english/pages?book_id=${bid}`)).pages || [] : [])
+      .slice().sort((a, z) => (a.page_no || 0) - (z.page_no || 0) || a.id - z.id);
     box.innerHTML = `<h3>페이지 <span class="muted">(${esc((ser && ser.name) || "")}${book ? " / " + esc(book.name) : ""})</span></h3>
       <div class="row"><span class="muted">시리즈</span>
         <select id="enPSeries" style="width:170px">${srs.map((s2) => `<option value="${s2.id}" ${s2.id === ENMSER ? "selected" : ""}>${esc(s2.name)}</option>`).join("") || "<option value=''> (시리즈 없음)</option>"}</select>

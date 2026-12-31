@@ -213,7 +213,7 @@ def list_pages(book_id: int | None = None, kind: str | None = None):
         sql += " WHERE book_id=?"; params.append(book_id)
     if kind:
         sql += (" AND" if book_id else " WHERE") + " kind=?"; params.append(kind)
-    return {"pages": [dict(r) for r in db.query(sql + " ORDER BY id", tuple(params))]}
+    return {"pages": [dict(r) for r in db.query(sql + " ORDER BY page_no, id", tuple(params))]}
 
 
 def _merged_cover_png(names: list[str]) -> bytes:

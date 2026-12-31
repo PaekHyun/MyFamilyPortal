@@ -87,7 +87,8 @@ async function enPages(st) {
   if (ENMODE === "picture" && ENLEVEL > picCount()) ENLEVEL = 1;   // 사용 단계 수 줄이면 클램프
   const p = list[ENPAGE];
   const curBookId = p.book_id;
-  const bookList = list.filter((x) => String(x.book_id) === String(curBookId));
+  const bookList = list.filter((x) => String(x.book_id) === String(curBookId))
+    .slice().sort((a, z) => (a.page_no || 0) - (z.page_no || 0) || a.id - z.id);
   const inBookIdx = Math.max(0, bookList.findIndex((x) => x.id === p.id));
   const bookName = (books.books.find((b) => b.id === p.book_id) || {}).name || "(책)";
   // 오른쪽 트리: 시리즈 > 책 > (펼치면 페이지 작은 썸네일)
